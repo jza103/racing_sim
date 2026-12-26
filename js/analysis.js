@@ -2,9 +2,9 @@
 //
 // Everything is compared station by station with the solved ideal, so the time
 // lost in each part of a corner is measured rather than guessed.
-import { G, NV, VSTEP, SLIP_PEAK, slipFor, drag, downforce, driveForce } from './car.js?v=e763eef1';
-import { profile, evaluate, usable } from './solver.js?v=e763eef1';
-import { LIMIT, PAST } from './sim.js?v=e763eef1';
+import { G, NV, VSTEP, SLIP_PEAK, slipFor, drag, downforce, driveForce } from './car.js?v=0511c9e6';
+import { profile, evaluate, usable } from './solver.js?v=0511c9e6';
+import { LIMIT, PAST } from './sim.js?v=0511c9e6';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const MPH = 2.23694;

@@ -1,12 +1,13 @@
-import { CARS, makeCar, envelope, DRIVE } from './car.js?v=e763eef1';
-import { trackList, getTrack, TYPES } from './tracks.js?v=e763eef1';
-import { evaluate, usable } from './solver.js?v=e763eef1';
-import { makeSim, autopilot, ASSISTS, slide, LIMIT, PAST } from './sim.js?v=e763eef1';
-import * as A from './analysis.js?v=e763eef1';
-import { makeView, drawTyres, COL } from './view.js?v=e763eef1';
-import { traces, dots } from './charts.js?v=e763eef1';
-import { makeInput } from './input.js?v=e763eef1';
-import { TECH, SYMPTOMS } from './techniques.js?v=e763eef1';
+import { CARS, makeCar, envelope, DRIVE } from './car.js?v=0511c9e6';
+import { trackList, getTrack, TYPES } from './tracks.js?v=0511c9e6';
+import { evaluate, usable } from './solver.js?v=0511c9e6';
+import { makeSim, autopilot, ASSISTS, slide, LIMIT, PAST } from './sim.js?v=0511c9e6';
+import * as A from './analysis.js?v=0511c9e6';
+import { makeView, drawTyres, COL } from './view.js?v=0511c9e6';
+import { traces, dots } from './charts.js?v=0511c9e6';
+import { viewHeading, viewBand } from './camera.js?v=0511c9e6';
+import { makeInput } from './input.js?v=0511c9e6';
+import { TECH, SYMPTOMS } from './techniques.js?v=0511c9e6';
 
 const $ = id => document.getElementById(id), body = document.body;
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('rlt.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('rlt.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
@@ -21,7 +22,7 @@ let presets = null, track, car, env, line, ped, state, secs, sim, run, ideal, vi
 const lineCache = {};
 
 // ---------- Solver worker
-const worker = new Worker(new URL('./worker.js?v=e763eef1', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=0511c9e6', import.meta.url), { type: 'module' });
 const jobs = {}; let jobId = 0;
 worker.onmessage = ({ data }) => { const j = jobs[data.id]; if (!j) return; if (data.n) { delete jobs[data.id]; j.ok(data.n); } else j.progress?.(data.progress); };
 worker.onerror = e => { for (const k in jobs) { jobs[k].fail(e); delete jobs[k]; } };
@@ -427,22 +428,19 @@ const hxy = h => { const w = wrap(h.i); return [track.x[w] + h.n * track.nx[w], 
 // ---------- Frame
 let camSnap = true, lastT = 0, zoom = 6;
 // The camera follows the road, not the car. Steering and pedals move the car
-// across the screen; the view itself only turns when the track does.
+// across the screen; the view itself only turns when the track does (camera.js).
 let rail = null, camN = 0;
-function buildRail() {
-  const N = track.N, r = Math.round(24 / track.ds), x = new Float64Array(N), y = new Float64Array(N), h = new Float64Array(N), head = i => (track.closed ? track.th[wrap(i)] + Math.floor(i / N) * Math.sign(track.th[N - 1]) * 2 * Math.PI : track.th[wrap(i)]);
+function buildRail(band) {
+  const N = track.N, r = Math.round(24 / track.ds), x = new Float64Array(N), y = new Float64Array(N);
   for (let i = 0; i < N; i++) {
-    let X = 0, Y = 0, H = 0, W = 0, Wp = 0;
-    for (let j = -r; j <= r; j++) {
-      const g = Math.exp(-3 * (j / r) ** 2), q = wrap(i + j); H += g * head(i + j + 4); W += g; // turn slightly before the road does
-      if (track.closed || (i >= r && i < N - r)) { const e = Math.exp(-14 * (j / r) ** 2); X += e * track.x[q]; Y += e * track.y[q]; Wp += e; }
-    }
-    x[i] = Wp ? X / Wp : track.x[i]; y[i] = Wp ? Y / Wp : track.y[i]; h[i] = H / W;
+    let X = 0, Y = 0, W = 0;
+    for (let j = -r; j <= r; j++) if (track.closed || (i >= r && i < N - r)) { const q = wrap(i + j), e = Math.exp(-14 * (j / r) ** 2); X += e * track.x[q]; Y += e * track.y[q]; W += e; }
+    x[i] = W ? X / W : track.x[i]; y[i] = W ? Y / W : track.y[i];
   }
-  rail = { track, x, y, h };
+  rail = { track, line, band, x, y, h: viewHeading(track, Float64Array.from(line.v, v => track.ds / Math.max(v, 3)), band) };
 }
 function driveCam(dt) {
-  if (rail?.track !== track) { buildRail(); camSnap = true; }
+  const band = viewBand(view.W, view.H); if (rail?.track !== track || rail.line !== line || Math.abs(rail.band - band) > 0.03) { buildRail(band); camSnap = true; }
   const small = Math.min(view.W, view.H) < 520, head = set.camera === 'heading';
   if (camSnap) { // one zoom for the whole run, wide enough for its fastest braking zone
     let top = 0; for (let i = run.sp; i <= run.i1; i++) top = Math.max(top, line.v[wrap(i)]);
@@ -580,6 +578,6 @@ addEventListener('keydown', e => { if (KEYISH.test(e.code) && body.classList.con
 const KEYISH = /^(Arrow|Key[WASDR])/;
 wire(); tools(); view.resize(); document.querySelectorAll('.unit').forEach(e => { e.textContent = A.spdUnit(); });
 const last = store.get('last', null); if (last && trackList().some(t => t.id === last.trackId)) { G.trackId = last.trackId; G.carId = last.carId === 'custom' && !customSpec ? 'roadster' : last.carId; G.secIdx = getTrack(G.trackId).corners.length > 1 ? -1 : 0; }
-try { presets = await (await fetch(new URL('../data/ideal.json?v=e763eef1', import.meta.url))).json(); } catch { presets = {}; }
+try { presets = await (await fetch(new URL('../data/ideal.json?v=0511c9e6', import.meta.url))).json(); } catch { presets = {}; }
 await load(); requestAnimationFrame(frame);
 if (new URLSearchParams(location.search).has('debug')) window.__t = { G, get sim() { return sim; }, get run() { return run; }, get line() { return line; }, get report() { return report; }, get lap() { return lapReport; }, get secs() { return secs; }, get track() { return track; }, get plan() { return plan; }, autopilot, view, physics, driveCam, get cmp() { return cmp; }, input };

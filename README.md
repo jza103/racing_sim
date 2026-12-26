@@ -18,6 +18,7 @@ Plain HTML, CSS and JavaScript. There is no build step.
 | File | Job |
 | --- | --- |
 | `js/car.js` | Cars, tyre grip, load transfer, and the performance envelope |
+| `js/camera.js` | Calm view heading for driving: turns as little as the road allows |
 | `js/solver.js` | Finds the fastest line: speed profile plus an exact gradient of lap time |
 | `js/sim.js` | The drivable car, using the same tyre and load maths |
 | `js/analysis.js` | Compares a run with the ideal and writes the coaching |

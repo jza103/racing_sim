@@ -5,6 +5,7 @@ import { CARS, makeCar, envelope, NW } from '../js/car.js';
 import { getTrack, trackList } from '../js/tracks.js';
 import { solve, evaluate, profile, pathFromOffsets, usable } from '../js/solver.js';
 import { makeSim, autopilot, slide, LIMIT, PAST } from '../js/sim.js';
+import { viewHeading } from '../js/camera.js';
 import { execFileSync } from 'node:child_process';
 import * as A from '../js/analysis.js';
 
@@ -105,3 +106,13 @@ test('grip reading: steady at the limit, past it when asked for too much, and th
 });
 
 test('file version tags are current', () => { execFileSync(process.execPath, [new URL('../tools/stamp.mjs', import.meta.url).pathname, '--check']); });
+
+test('driving view: turns slowly, does not swing through esses, keeps the road ahead near upright', () => {
+  for (const id of ['l-chicane', 'l-esses', 'l-next-b', 'l-hairpin', 'classroom', 'laguna', 'limerock']) {
+    const t = getTrack(id), dt = new Float64Array(t.N).fill(t.ds / 16), h = viewHeading(t, dt);
+    let rate = 0, off = 0, total = 0;
+    for (let i = 1; i < t.N; i++) { const d = Math.abs(h[i] - h[i - 1]); total += d; rate = Math.max(rate, d / dt[i]); off = Math.max(off, Math.abs(h[i] - t.th[i])); }
+    assert.ok(rate < 0.6, `${id} turns at ${rate} rad/s`); assert.ok(off < 0.75, `${id} is ${off} rad off the road`);
+    if (id === 'l-chicane' || id === 'l-esses') assert.ok(total < 0.25, `${id} swings ${total}`);
+  }
+});

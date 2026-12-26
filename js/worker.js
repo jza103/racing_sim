@@ -1,6 +1,6 @@
-import { makeCar, envelope } from './car.js?v=e763eef1';
-import { getTrack } from './tracks.js?v=e763eef1';
-import { solve } from './solver.js?v=e763eef1';
+import { makeCar, envelope } from './car.js?v=0511c9e6';
+import { getTrack } from './tracks.js?v=0511c9e6';
+import { solve } from './solver.js?v=0511c9e6';
 
 onmessage = ({ data: { id, trackId, spec, iters } }) => {
   const car = makeCar(spec), env = envelope(car);

@@ -1,5 +1,5 @@
 // Top-down canvas view of the track, car, lines and markers.
-import { LIMIT, PAST } from './sim.js?v=e763eef1';
+import { LIMIT, PAST } from './sim.js?v=0511c9e6';
 
 export const COL = { you: '#ff8f2b', best: '#a78bfa', brake: '#ff5b49', plan: '#ffffff' };
 
