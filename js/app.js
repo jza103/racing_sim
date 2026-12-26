@@ -1,20 +1,21 @@
-import { CARS, makeCar, envelope, DRIVE } from './car.js?v=0511c9e6';
-import { trackList, getTrack, TYPES } from './tracks.js?v=0511c9e6';
-import { evaluate, usable } from './solver.js?v=0511c9e6';
-import { makeSim, autopilot, ASSISTS, slide, LIMIT, PAST } from './sim.js?v=0511c9e6';
-import * as A from './analysis.js?v=0511c9e6';
-import { makeView, drawTyres, COL } from './view.js?v=0511c9e6';
-import { traces, dots } from './charts.js?v=0511c9e6';
-import { viewHeading, viewBand } from './camera.js?v=0511c9e6';
-import { makeInput } from './input.js?v=0511c9e6';
-import { TECH, SYMPTOMS } from './techniques.js?v=0511c9e6';
+import { CARS, makeCar, envelope, DRIVE } from './car.js?v=a6ea16a3';
+import { trackList, getTrack, TYPES } from './tracks.js?v=a6ea16a3';
+import { evaluate, usable } from './solver.js?v=a6ea16a3';
+import { makeSim, autopilot, ASSISTS, slide, LIMIT, PAST } from './sim.js?v=a6ea16a3';
+import * as A from './analysis.js?v=a6ea16a3';
+import { makeView, drawTyres, COL } from './view.js?v=a6ea16a3';
+import { traces, dots } from './charts.js?v=a6ea16a3';
+import { viewHeading, viewBand } from './camera.js?v=a6ea16a3';
+import { makeInput } from './input.js?v=a6ea16a3';
+import { TECH, SYMPTOMS } from './techniques.js?v=a6ea16a3';
 
 const $ = id => document.getElementById(id), body = document.body;
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('rlt.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('rlt.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const sgn = (v, p = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(p)}`;
 const lapFmt = t => (t >= 60 ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : t.toFixed(2));
 
-const set = { assist: 'full', guide: 2, ghost: true, camera: 'heading', metric: false, mouse: false, weight: true, planView: 'corner', marks: true, warn: true, full: true, zoom: 1, ...store.get('set', {}) };
+const set = { assist: 'full', guide: 2, ghost: true, camera: 'heading', metric: false, mouse: false, weight: true, planView: 'next', ahead: true, marks: true, warn: true, full: true, zoom: 1, ...store.get('set', {}) };
+if (!store.get('two', 0)) { set.planView = 'next'; store.set('two', 1); store.set('set', set); } // planning now opens on the next two turns
 A.units.metric = set.metric;
 let customSpec = store.get('custom', null);
 const G = { mode: 'drive', state: 'ready', trackId: 'l-90', carId: 'roadster', secIdx: 0 };
@@ -22,7 +23,7 @@ let presets = null, track, car, env, line, ped, state, secs, sim, run, ideal, vi
 const lineCache = {};
 
 // ---------- Solver worker
-const worker = new Worker(new URL('./worker.js?v=0511c9e6', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=a6ea16a3', import.meta.url), { type: 'module' });
 const jobs = {}; let jobId = 0;
 worker.onmessage = ({ data }) => { const j = jobs[data.id]; if (!j) return; if (data.n) { delete jobs[data.id]; j.ok(data.n); } else j.progress?.(data.progress); };
 worker.onerror = e => { for (const k in jobs) { jobs[k].fail(e); delete jobs[k]; } };
@@ -146,8 +147,10 @@ function briefing(s, open = true) {
   const T = TYPES[s.corner.type], nx = A.whatsNext(track, s), b = A.features(track, A.idealChannels(track, car, line, ped, s.start, s.drillEnd), s, usable(track, car));
   const trail = b.brakeS != null ? b.brakeEndS - b.turnS : 0;
   const stop = b.brakeS != null ? `Brake about ${Math.max(5, Math.round((b.turnS - b.brakeS) / 5) * 5)} m before you turn in${trail > 6 ? `, then ease it off over the first ${Math.round(trail)} m of the corner` : ', and be nearly off it as you turn'}. ` : 'No real braking needed. ';
+  const two = turnsAhead(s), gap = two[1] && (two[1].q.corner.s0 - two[0].q.corner.s1 + track.L) % track.L;
+  const after = two[1] ? ` After that, ${esc(two[1].q.corner.id)} (${esc(two[1].q.corner.name)}, ${sideOf(two[1].q.corner)}) is ${gap < 90 ? `only ${Math.round(gap)} m further on, so ${esc(two[0].q.corner.id)} has to set you up for it too.` : `${Math.round(gap / 10) * 10} m further on.`}` : '';
   return `${open ? `<span class="tag">${T.label}</span><span class="tag">Apex: ${T.apex.toLowerCase()}</span>` : ''}<p>${T.rule}</p><p class="sub">${T.why}</p>
-    <h3>What comes next</h3><p>${esc(nx.text)}</p><h3>Targets in this car</h3><p>${stop}Slowest point about ${A.spd(b.vmin)} ${A.spdUnit()}, and ${A.spd(b.vexit)} ${A.spdUnit()} just after the corner.</p>`;
+    <h3>What comes next</h3><p>${esc(nx.text)}${after}</p><h3>Targets in this car</h3><p>${stop}Slowest point about ${A.spd(b.vmin)} ${A.spdUnit()}, and ${A.spd(b.vexit)} ${A.spdUnit()} just after the corner.</p>`;
 }
 function readyPanel() {
   const s = sec(); let h;
@@ -211,11 +214,14 @@ function openPlan() {
   framePlan(); scorePlan(); chips();
 }
 // How much road to show while planning: this corner, on to the next one, or everything.
-const planViews = () => (secs.length > 1 ? [['corner', 'This corner'], ['next', 'And the next'], ['all', 'Whole track']] : [['corner', 'This corner'], ['all', 'Whole track']]);
+const planViews = () => (secs.length > 1 ? [['corner', 'This corner'], ['next', secs.length > 2 ? 'Next two turns' : 'And the next'], ['all', 'Whole track']] : [['corner', 'This corner'], ['all', 'Whole track']]);
 const planView = () => (planViews().some(v => v[0] === set.planView) ? set.planView : 'corner');
 const nextSec = s => (s.k + 1 < secs.length ? { q: secs[s.k + 1], o: 0 } : track.closed && secs.length > 1 ? { q: secs[0], o: track.N } : null);
+/** The turns after this one, up to two, with their distance along the lap. */
+const turnsAhead = (s, n = 2) => { const o = []; for (let k = 1; k <= n && k < secs.length; k++) { const j = s.k + k; if (j < secs.length) o.push({ q: secs[j], o: 0 }); else if (track.closed) o.push({ q: secs[j - secs.length], o: track.N }); } return o; };
+const sideOf = c => (c.dir > 0 ? 'left' : 'right');
 function framePlan() {
-  const v = planView(), s = plan.s, n = nextSec(s), top = 52;
+  const v = planView(), s = plan.s, n = turnsAhead(s).pop(), top = 52;
   if (v === 'all') view.fit(0, track.N - 1, 40, 0, top); else view.fit(s.start, v === 'next' && n ? n.q.b + n.o + 24 : s.b + 30, 46, 0, top);
   $('views').innerHTML = planViews().map(([k, t]) => `<button data-v="${k}" aria-pressed="${k === v}">${t}</button>`).join('') + '<button data-v="fit" title="Fit to screen" aria-label="Fit to screen">Fit</button>';
 }
@@ -329,6 +335,7 @@ function settings() {
     <h3>Line on the road</h3>${seg('guide', [[2, 'Full line'], [1, 'Markers'], [0, 'None']])}<p>Red is braking, and it fades where you should ease off. Try markers once you know the corner.</p>
     <h3>Ghost car</h3>${seg('ghost', [[true, 'Show'], [false, 'Hide']])}<h3>Best-lap readings</h3>${seg('marks', [[true, 'Show'], [false, 'Hide']])}<p>A second panel with the best lap's speed, pedals, steering and weight at the same point on the road. It works with the ghost car hidden too.</p>
     <h3>While driving</h3>${seg('full', [[true, 'Big view'], [false, 'Keep panels']])}<p>Big view hides the menus and side panel until you finish. Zoom with + and −, or the mouse wheel.</p>
+    <h3>Turns ahead</h3>${seg('ahead', [[true, 'Show'], [false, 'Hide']])}<p>A small map of this turn and the next two while you drive.</p>
     <h3>Sliding warning</h3>${seg('warn', [[true, 'Show'], [false, 'Hide']])}<p>A note beside the car when the tyres go past their limit, with what to ease.</p>
     <h3>Weight on the car</h3>${seg('weight', [[true, 'Show'], [false, 'Hide']])}<p>Circle size is the weight on each tyre. Gold is at the limit of grip, which is where you want to be. Red is past it, and sliding.</p>
     <h3>View</h3>${seg('camera', [['heading', 'Turns with the road'], ['fixed', 'Never turns']])}<p>Either way, steering and pedals do not move the view.</p>
@@ -386,7 +393,7 @@ function wire() {
     if (c) { if (c.dataset.cal === '1') input.calibrate(t => { const el = $('cal'); if (el) el.textContent = t; }); else { const p = store.get('pads', {}); delete p[input.pad]; store.set('pads', p); settings(); } } };
   $('panel').onclick = e => {
     const q = e.target.closest('button'); if (!q) return; const d = q.dataset;
-    if (d.a) action(d.a); else if (d.plan) { set.planView = 'corner'; store.set('set', set); pickSec(+d.plan); } else if (d.sec) { pickSec(+d.sec); } else if (d.track) pickTrack(d.track, 'drive');
+    if (d.a) action(d.a); else if (d.plan) { set.planView = 'next'; store.set('set', set); pickSec(+d.plan); } else if (d.sec) { pickSec(+d.sec); } else if (d.track) pickTrack(d.track, 'drive');
     else if (d.rep) { const r = lapReport.results.find(x => x.sec.k === +d.rep); G.secIdx = +d.rep; showReport(r, lapReport.samples); chips(); drillPanel(); }
     else if (d.d) { cmp.drive = d.d; comparePanel(); runCompare(); }
     else if (d.q) { const s = specOf(G.carId); Object.assign(cmp, { drive: s.drive, kw: s.kw, mass: s.mass, mu: s.mu }); if (d.q === 'pow') cmp.kw = Math.min(600, s.kw * 2); else if (d.q === 'light') cmp.mass = Math.round(s.mass * 0.075) * 10; else cmp.drive = d.q; comparePanel(); runCompare(); }
@@ -418,7 +425,7 @@ function wire() {
     for (let j = lo; j <= hi; j++) { const w = wrap(j), d = (track.x[w] - wx) ** 2 + (track.y[w] - wy) ** 2; if (d < best) { best = d; at = j; } }
     const w = wrap(at); H[i] = { i: at, n: Math.max(-lim, Math.min(lim, (wx - track.x[w]) * track.nx[w] + (wy - track.y[w]) * track.ny[w])) }; plan.touched = true; scorePlan(true);
   });
-  const up = e => { touches.delete(e.pointerId); if (pan) { const p = pan; pan = null; if (p.moved <= 5) { const k = labelAt(p.x, p.y); if (k >= 0) { set.planView = 'corner'; store.set('set', set); pickSec(k); } else if (p.mini) setPlanView('all'); } }
+  const up = e => { touches.delete(e.pointerId); if (pan) { const p = pan; pan = null; if (p.moved <= 5) { const k = labelAt(p.x, p.y); if (k >= 0) { set.planView = 'next'; store.set('set', set); pickSec(k); } else if (p.mini) setPlanView('all'); } }
     if (plan?.drag >= 0) { plan.drag = -1; store.set(`plan.${track.id}.${G.secIdx}`, plan.handles); planPanel(); } };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   new ResizeObserver(() => { view.resize(); if (!secs) return; camSnap = true; if (G.mode === 'plan') framePlan(); else if (G.mode === 'compare') frameCompare(); else if (G.mode === 'learn') frameLap(); else if (G.state === 'done') { report ? frameReport() : frameLap(); redraw?.(); } }).observe($('stage'));
@@ -521,7 +528,17 @@ function drawDrive() {
   if (set.ghost && G.state === 'run') { const c = clock(), g = c != null && idealAt(c); if (g) { const i = wrap(run.sp + Math.round(g.at)); if (set.weight) view.weights(g.x, g.y, g.yaw, car, state.fz.map(a => a[i]), null, null, true); view.car(g.x, g.y, g.yaw, car, { color: COL.best, ghost: true, brake: ped.brk[i] > 0.05 }); } }
   if (set.weight) { const f = sim.ask[0] > PAST, b = sim.ask[1] > PAST; view.weights(sim.x, sim.y, sim.yaw, car, sim.fz, sim.use, [f, f, b, b]); }
   view.car(sim.x, sim.y, sim.yaw, car, { sim });
+  if (set.ahead && secs.length > 1) aheadMap();
   if (G.state === 'run' && set.warn) slideNote();
+}
+// This turn and the next two, on a small map that stays still until the turn is done.
+function aheadMap() {
+  const pos = (sim.loc.s / track.ds) % track.N, s = secs.find(q => pos < q.b) || (track.closed ? secs[0] : null); if (!s) return;
+  const lap = pos > s.b ? track.N : 0, then = turnsAhead(s), end = then.length ? then[then.length - 1] : { q: s, o: 0 };
+  const touch = body.classList.contains('touch'), W = view.W, box = !touch ? { x: W - 246, y: 112, w: 230, h: 230 } : view.H < 480 ? { x: W - 322, y: 10, w: 122, h: 104 } : { x: W - 116, y: 168, w: 104, h: 136 };
+  const m = Math.max(0, (s.a + lap - pos) * track.ds), mid = (q, o) => Math.round((q.a + q.b) / 2) + o;
+  view.ahead(box, { i0: s.start - 6, i1: end.q.b + end.o + 10, now: [s.a, s.b], title: `${s.corner.id} ${sideOf(s.corner)}${m > 5 ? `, ${Math.round(m / 10) * 10} m` : ''}`, car: !lap && pos >= s.start - 6 ? [sim.x, sim.y] : null,
+    turns: [{ i: mid(s, 0), text: s.corner.id, side: -s.corner.dir, now: true }, ...then.map(t => ({ i: mid(t.q, t.o), text: t.q.corner.id, side: -t.q.corner.dir }))] });
 }
 // Says which end is sliding and what frees it. Waits a moment before showing or
 // going away, so brushing the limit does not make it flicker.
@@ -578,6 +595,6 @@ addEventListener('keydown', e => { if (KEYISH.test(e.code) && body.classList.con
 const KEYISH = /^(Arrow|Key[WASDR])/;
 wire(); tools(); view.resize(); document.querySelectorAll('.unit').forEach(e => { e.textContent = A.spdUnit(); });
 const last = store.get('last', null); if (last && trackList().some(t => t.id === last.trackId)) { G.trackId = last.trackId; G.carId = last.carId === 'custom' && !customSpec ? 'roadster' : last.carId; G.secIdx = getTrack(G.trackId).corners.length > 1 ? -1 : 0; }
-try { presets = await (await fetch(new URL('../data/ideal.json?v=0511c9e6', import.meta.url))).json(); } catch { presets = {}; }
+try { presets = await (await fetch(new URL('../data/ideal.json?v=a6ea16a3', import.meta.url))).json(); } catch { presets = {}; }
 await load(); requestAnimationFrame(frame);
 if (new URLSearchParams(location.search).has('debug')) window.__t = { G, get sim() { return sim; }, get run() { return run; }, get line() { return line; }, get report() { return report; }, get lap() { return lapReport; }, get secs() { return secs; }, get track() { return track; }, get plan() { return plan; }, autopilot, view, physics, driveCam, get cmp() { return cmp; }, input };

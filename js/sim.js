@@ -1,6 +1,6 @@
 // Drivable car: planar rigid body on four tyres with weight transfer.
-import { G, SLIP_PEAK, slipFor, tyreCap, drag, downforce, driveForce } from './car.js?v=0511c9e6';
-import { locate } from './tracks.js?v=0511c9e6';
+import { G, SLIP_PEAK, slipFor, tyreCap, drag, downforce, driveForce } from './car.js?v=a6ea16a3';
+import { locate } from './tracks.js?v=a6ea16a3';
 
 /** Lateral force share (0..1) against slip angle: rises, peaks, then falls away. */
 function slipCurve(a) {

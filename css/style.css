@@ -153,3 +153,4 @@ details p{margin:8px 0 0!important}
 @media (max-width:480px){.touch #tools{flex-wrap:wrap;width:92px;top:72px}.touch #tools button{flex:1;padding:9px 6px}.touch #tools [data-t=ghost]{flex:1 0 100%}
 #legend{gap:2px 12px;flex-wrap:wrap;font-size:13px;left:8px;right:8px;top:8px}}
 @media (max-height:480px){.touch #dashes{flex-direction:row-reverse}}
+@media (max-width:480px){.touch[data-state=run] #toast{top:276px}}

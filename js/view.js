@@ -1,5 +1,5 @@
 // Top-down canvas view of the track, car, lines and markers.
-import { LIMIT, PAST } from './sim.js?v=0511c9e6';
+import { LIMIT, PAST } from './sim.js?v=a6ea16a3';
 
 export const COL = { you: '#ff8f2b', best: '#a78bfa', brake: '#ff5b49', plan: '#ffffff' };
 
@@ -114,6 +114,20 @@ export function makeView(canvas) {
     const run = (s, e, col, lw) => { ctx.beginPath(); for (let i = s; i <= e; i += 2) { const [x, y] = P(i); i === s ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } ctx.lineWidth = lw; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = col; ctx.stroke(); };
     run(0, track.closed ? track.N : track.N - 1, '#8b938c', 3); run(i0, i1, '#fff', 5);
     const [x0, y0] = P(i0); ctx.beginPath(); ctx.arc(x0, y0, 5, 0, 7); ctx.fillStyle = COL.you; ctx.fill();
+  };
+  /** Close-up map of the turns ahead, entry pointing up. o: {i0, i1, now: [a, b], turns, title, car}. */
+  V.ahead = (box, o) => {
+    const at = i => (track.closed ? ((i % track.N) + track.N) % track.N : Math.max(0, Math.min(track.N - 1, i))), h = track.th[at(o.i0 + 6)], c = Math.sin(h), s = Math.cos(h), T = (x, y) => [x * c - y * s, -(x * s + y * c)];
+    const P = i => T(track.x[at(i)], track.y[at(i)]); let a = 1e9, b = -1e9, e = 1e9, d = -1e9;
+    for (let i = o.i0; i <= o.i1; i += 2) { const [x, y] = P(i); a = Math.min(a, x); b = Math.max(b, x); e = Math.min(e, y); d = Math.max(d, y); }
+    const big = box.w > 160, size = big ? 15 : 13, top = size + 14, pad = big ? 28 : 19, z = Math.min((box.w - pad * 2) / Math.max(b - a, 1), (box.h - top - pad * 1.6) / Math.max(d - e, 1), 1.4), X = box.x + box.w / 2, Y = box.y + top + (box.h - top) / 2, Q = ([x, y]) => [X + (x - (a + b) / 2) * z, Y + (y - (e + d) / 2) * z];
+    screen(); ctx.fillStyle = 'rgba(29,35,33,.86)'; ctx.beginPath(); ctx.roundRect(box.x, box.y, box.w, box.h, 10); ctx.fill();
+    const road = (i0, i1, col, w) => { ctx.beginPath(); for (let i = i0; i <= i1; i++) ctx.lineTo(...Q(P(i))); ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = w; ctx.strokeStyle = col; ctx.stroke(); };
+    road(o.i0, o.i1, '#a3aca5', big ? 6 : 4); road(...o.now, '#fff', big ? 8 : 6);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `700 ${size}px BarlowSC, sans-serif`;
+    for (const t of o.turns) { const j = at(t.i), [x, y] = Q(P(t.i)), [nx, ny] = T(track.nx[j], track.ny[j]), g = (big ? 19 : 14) * t.side; ctx.fillStyle = t.now ? '#fff' : '#d4d9d3'; ctx.fillText(t.text, x + nx * g, y + ny * g); }
+    if (o.car) { const [x, y] = Q(T(...o.car)); ctx.beginPath(); ctx.arc(x, y, big ? 6 : 5, 0, 7); ctx.fillStyle = COL.you; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#1d2321'; ctx.stroke(); }
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(o.title, box.x + 10, box.y + 8 + size / 2);
   };
   /** Load on each tyre, drawn at the wheels: size is weight, colour is grip in use. */
   V.weights = (x, y, yaw, car, fz, use, slide, ghost) => {
