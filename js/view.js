@@ -93,6 +93,17 @@ export function makeView(canvas) {
     if (!ghost) { ctx.fillStyle = '#1d2321'; ctx.beginPath(); ctx.roundRect(-L * 0.24 + bx, -W * 0.38 + by, L * 0.45, W * 0.76, 0.35); ctx.fill(); ctx.fillStyle = color; ctx.fillRect(-L * 0.15 + bx, -W * 0.33 + by, L * 0.23, W * 0.66); if (sim?.brk > 0.05) { ctx.fillStyle = '#ff2a1c'; ctx.fillRect(-L / 2 + bx, -W * 0.42, 0.22, W * 0.24); ctx.fillRect(-L / 2 + bx, W * 0.18, 0.22, W * 0.24); } }
     ctx.globalAlpha = 1;
   };
+  /** Load on each tyre, drawn at the wheels: size is weight, colour is grip in use. */
+  V.weights = (x, y, yaw, car, fz, use, slide) => {
+    const c = Math.cos(yaw), s = Math.sin(yaw), k = Math.max(1, 21 / (car.wid * V.cam.z)), unit = Math.max(8, 0.9 * V.cam.z);
+    for (let i = 0; i < 4; i++) { // spread out a little so the circles stay readable around a small car
+      const px = (i < 2 ? car.a : -car.b) * Math.max(1, k * 0.62), py = (i % 2 ? -1 : 1) * car.tw * 0.62 * k;
+      const [sx, sy] = V.toScreen(x + px * c - py * s, y + px * s + py * c), q = Math.max(0, fz[i] / car.fz0);
+      screen(); ctx.beginPath(); ctx.arc(sx, sy, Math.max(1.5, unit * Math.min(q, 2.2)), 0, 7);
+      ctx.fillStyle = slide?.[i] ? 'rgba(255,96,76,.92)' : use && use[i] > 0.9 ? 'rgba(243,198,75,.9)' : 'rgba(236,240,236,.82)'; ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = '#1d2321'; ctx.stroke();
+    }
+  };
   return V;
 }
 

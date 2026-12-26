@@ -13,7 +13,7 @@ const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('rlt.' 
 const sgn = (v, p = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(p)}`;
 const lapFmt = t => (t >= 60 ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : t.toFixed(2));
 
-const set = { assist: 'full', guide: 2, ghost: true, camera: 'heading', metric: false, mouse: false, ...store.get('set', {}) };
+const set = { assist: 'full', guide: 2, ghost: true, camera: 'heading', metric: false, mouse: false, weight: true, ...store.get('set', {}) };
 A.units.metric = set.metric;
 let customSpec = store.get('custom', null);
 const G = { mode: 'drive', state: 'ready', trackId: 'l-90', carId: 'roadster', secIdx: 0 };
@@ -88,7 +88,7 @@ function physics(dt) {
     run.last = S.loc.i;
     if (++run.k % 4 === 0) {
       const v = Math.hypot(S.vx, S.vy);
-      run.samples.push({ s: S.loc.s + run.base * track.L, t: S.t, n: S.loc.n, x: S.x, y: S.y, v, thr: S.thr, brk: S.brk, steer: S.steer, slipF: S.slipF, slipR: S.slipR, cut: S.cut, off: S.off, lock: +S.lock, spin: +S.spin });
+      run.samples.push({ s: S.loc.s + run.base * track.L, t: S.t, n: S.loc.n, x: S.x, y: S.y, v, thr: S.thr, brk: S.brk, steer: S.steer, slipF: S.slipF, slipR: S.slipR, cut: S.cut, off: S.off, lock: +S.lock, spin: +S.spin, w0: S.fz[0], w1: S.fz[1], w2: S.fz[2], w3: S.fz[3] });
       for (let w = 0; w < 4; w++) { // tyre marks
         const f = w < 2, x = S.x + (f ? car.a : -car.b) * Math.cos(S.yaw) - (w % 2 ? -1 : 1) * car.tw / 2 * Math.sin(S.yaw), y = S.y + (f ? car.a : -car.b) * Math.sin(S.yaw) + (w % 2 ? -1 : 1) * car.tw / 2 * Math.cos(S.yaw);
         const sl = (f ? S.slipF : S.slipR) > 1.25 || ((S.lock || S.spin) && S.use[w] > 0.8);
@@ -155,6 +155,13 @@ function readyPanel() {
   panel(h);
 }
 const lossBar = r => { const t = Math.max(0.001, r.lineLoss + r.driveLoss); return `<div class="split" role="img" aria-label="Line ${r.lineLoss.toFixed(2)} s, driving ${r.driveLoss.toFixed(2)} s"><i style="background:var(--best);flex:${r.lineLoss / t}"></i><i style="background:var(--you);flex:${r.driveLoss / t}"></i></div><div class="key"><span><i style="background:var(--best)"></i>Your line <b>${sgn(r.lineLoss)}</b></span><span><i style="background:var(--you)"></i>How you drove it <b>${sgn(r.driveLoss)}</b></span></div>`; };
+// Small cars seen from above, nose up: circle size is the weight on that tyre.
+function weightHtml(r) {
+  const P = A.weightPoints(r), pc = v => Math.round(v * 100) + '%', t = P.find(p => p.name === 'Turn-in'), diff = t.best - t.you;
+  const cars = P.map(p => `<figure><svg viewBox="0 0 76 100" role="img" aria-label="${p.name}: ${pc(p.you)} of the weight on the front tyres"><rect x="25" y="14" width="26" height="72" rx="9" fill="none" stroke="#8b938c" stroke-width="2"/><path d="M31 32h14" stroke="#8b938c" stroke-width="2"/>${p.fz.map((f, i) => `<circle cx="${i % 2 ? 57 : 19}" cy="${i < 2 ? 27 : 73}" r="${Math.max(1.5, 9 * Math.min(2, f / car.fz0)).toFixed(1)}" fill="#d9620a" fill-opacity=".85"/>`).join('')}</svg><figcaption><b>${p.name}</b>${pc(p.you)} front${p.best == null ? '' : `<small>Best ${pc(p.best)}</small>`}</figcaption></figure>`).join('');
+  const say = r.best.brakeS == null ? 'This corner is taken with little or no brake, so the weight mostly moves from side to side.' : diff > 0.04 ? `At turn-in you had less weight on the front tyres than the best lap, so they had less grip to turn the car. ${r.best.brakeEndS - r.best.turnS > 6 ? 'Keep a little more brake on as you turn.' : 'Turn while the nose is still loaded from braking.'}` : diff < -0.04 ? 'At turn-in you had more weight on the front than the best lap. Ease off the brake a little more before you turn.' : 'Your weight at turn-in matches the best lap.';
+  return `<h3>Where the weight was</h3><div class="wt">${cars}</div><p class="sub">${say} Bigger circles carry more weight. ${$('charts').hidden ? '' : 'Move along the traces to see it on the car.'}</p>`;
+}
 function reportBody(r) {
   const f = r.findings, p = r.phases, worst = Object.entries(p).sort((a, b) => b[1] - a[1])[0];
   const first = f[0] && (r.grade > 0 || !r.clean) ? `<div class="first"><small>Fix this first</small><h3>${f[0].title}</h3><p>${f[0].detail}</p><p class="do">${f[0].fix}</p><small>Sheet ${String(f[0].sheet).padStart(2, '0')}, ${f[0].sheetName}</small></div>` : '<div class="first"><h3>Nothing left to fix here</h3><p>You are within a whisker of the best this car can do. Repeat it, or move to another corner.</p></div>';
@@ -162,6 +169,7 @@ function reportBody(r) {
     ${lossBar(r)}${first}
     ${f.length > 1 ? `<h3>After that</h3>${f.slice(1, 4).map(x => `<div class="more"><b>${x.title}</b><p>${x.detail}</p><small>${x.fix}</small></div>`).join('')}` : ''}
     ${r.good.length ? `<h3>Already right</h3><p>${r.good.join(', ')}.</p>` : ''}
+    ${weightHtml(r)}
     <h3>Where the time went</h3><table><tr><th>Way in</th><th>Middle</th><th>Way out</th></tr><tr>${['entry', 'mid', 'exit'].map((k, i) => `<td style="${i ? '' : 'text-align:left'}">${worst[0] === k && worst[1] > 0.03 ? '<b>' : ''}${sgn(p[k])} s</td>`).join('')}</tr></table>
     <h3>You and the best line</h3><table><tr><th>Point</th><th>You</th><th>Best</th><th>Difference</th></tr>${A.table(r).map(q => `<tr>${q.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`;
 }
@@ -285,6 +293,7 @@ function settings() {
   $('settings').innerHTML = `<h3>Driving help</h3>${seg('assist', Object.entries(ASSISTS).map(([k, a]) => [k, a.label]))}<p>Full help keeps the car stable and stops the pedals overpowering the tyres. With no help you can lock wheels and spin.</p>
     <h3>Line on the road</h3>${seg('guide', [[2, 'Full line'], [1, 'Markers'], [0, 'None']])}<p>Red is braking, and it fades where you should ease off. Try markers once you know the corner.</p>
     <h3>Best-lap car</h3>${seg('ghost', [[true, 'Show'], [false, 'Hide']])}
+    <h3>Weight on the car</h3>${seg('weight', [[true, 'Show'], [false, 'Hide']])}<p>Circle size is the weight on each tyre. Yellow is close to the limit of grip, and red is sliding.</p>
     <h3>View</h3>${seg('camera', [['heading', 'Turns with the road'], ['fixed', 'Never turns']])}<p>Either way, steering and pedals do not move the view.</p>
     <h3>Units</h3>${seg('metric', [[false, 'mph'], [true, 'km/h']])}
     <h3>Controller</h3><p id="padname">${input.pad ? 'Connected: ' + esc(input.pad.replace(/\(.*/, '')) + (map ? ' (custom set-up)' : '') : 'Plug one in and press any button.'}</p>
@@ -436,6 +445,7 @@ function drawDrive() {
   else if (set.guide === 2) { view.stroke(guidePaths.all, COL.best, 2.5); for (const b of guidePaths.brake) view.stroke(b, 'rgba(255,80,60,.42)', 3); }
   markers(); view.trail(run.samples, 0, COL.you, 1.5);
   if (set.ghost && G.state === 'run') { const c = clock(), g = c != null && idealAt(c); if (g) view.car(g.x, g.y, g.yaw, car, { color: COL.best, ghost: true }); }
+  if (set.weight) { const f = sim.slipF > 1.15, b = sim.slipR > 1.15; view.weights(sim.x, sim.y, sim.yaw, car, sim.fz, sim.use, [f, f, b, b]); }
   view.car(sim.x, sim.y, sim.yaw, car, { sim });
 }
 function hud() {
@@ -453,7 +463,8 @@ function drawReview() {
     const r = report, S = r.samples.filter(q => q.s >= r.ch.i0 * track.ds - 3 && q.s <= r.ch.i1 * track.ds + 3); view.trail(S, 0, COL.you, 3);
     const p = (ch, s) => { const q = Math.max(0, Math.min(ch.len - 1, Math.round(s / track.ds - ch.i0))); return [ch.x[q], ch.y[q]]; };
     for (const [ch, f, c] of [[r.I, r.best, COL.best], [r.ch, r.you, COL.you]]) for (const [s, t] of [[f.brakeS, 'B'], [f.turnS, 'T'], [f.apexS, 'A'], [f.fullS, 'F']]) if (s != null && s < r.ch.i1 * track.ds - 6) view.dot(...p(ch, s), view.W < 620 ? 7 : 9, c, t);
-    if (hover >= 0) { view.dot(r.I.x[hover], r.I.y[hover], 7, COL.best, '', '#fff'); view.dot(r.ch.x[hover], r.ch.y[hover], 7, COL.you, '', '#fff'); }
+    if (hover >= 0) { view.dot(r.I.x[hover], r.I.y[hover], 7, COL.best, '', '#fff'); const c = r.ch, a = Math.max(0, hover - 1), b = Math.min(c.len - 1, hover + 1), yaw = Math.atan2(c.y[b] - c.y[a], c.x[b] - c.x[a]);
+      view.weights(c.x[hover], c.y[hover], yaw, car, [c.w0[hover], c.w1[hover], c.w2[hover], c.w3[hover]]); view.car(c.x[hover], c.y[hover], yaw, car); }
   }
   if (!$('legend').innerHTML) $('legend').innerHTML = `<span><i style="background:${COL.you}"></i>You</span><span><i style="background:${COL.best}"></i>Best</span>${report ? '<span>B brake, T turn-in, A apex, F full throttle</span>' : ''}`;
 }

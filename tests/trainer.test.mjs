@@ -22,7 +22,7 @@ function drive({ track, car }, line, scale, digital = false, assist = 'full') {
     }
     for (let q = 0; q < 4; q++) S.step(1 / 240, inp);
     if (S.loc.i < track.N * 0.2 && last > track.N * 0.8) lap++; last = S.loc.i; if (S.off > 1) off++;
-    samples.push({ s: S.loc.s + lap * track.L, t: S.t, n: S.loc.n, x: S.x, y: S.y, v: Math.hypot(S.vx, S.vy), thr: S.thr, brk: S.brk, steer: S.steer, slipF: S.slipF, slipR: S.slipR, cut: S.cut, off: S.off, lock: +S.lock, spin: +S.spin });
+    samples.push({ s: S.loc.s + lap * track.L, t: S.t, n: S.loc.n, x: S.x, y: S.y, v: Math.hypot(S.vx, S.vy), thr: S.thr, brk: S.brk, steer: S.steer, slipF: S.slipF, slipR: S.slipR, cut: S.cut, off: S.off, lock: +S.lock, spin: +S.spin, w0: S.fz[0], w1: S.fz[1], w2: S.fz[2], w3: S.fz[3] });
     if (track.closed ? samples.at(-1).s > track.L + 5 : S.loc.i >= track.N - 2) break;
   }
   return { samples, t: S.t, off };
@@ -59,6 +59,12 @@ test('trail braking is worth time, and coaching notices when it is missing', () 
   const none = evaluate(w.track, straight, w.line.n); assert.ok(none.T > w.line.T + 0.4);
   const r = report(w, drive(w, none, 0.99)), g = report(w, drive(w, w.line, 0.99));
   assert.equal(r.findings[0].key, 'trail'); assert.ok(g.good.includes('Trail braking')); assert.ok(r.total > g.total + 0.3);
+});
+test('weight moves to the front under braking, outside in the turn, and to the rear on power', () => {
+  const w = setup('l-90'), r = report(w, drive(w, w.line, 0.98)), P = Object.fromEntries(A.weightPoints(r).map(p => [p.name, p]));
+  assert.ok(P.Braking.you > car.wf + 0.1 && P.Exit.you < car.wf);
+  assert.ok(P.Apex.fz[1] > 1.5 * P.Apex.fz[0] && P.Apex.fz[3] > 1.5 * P.Apex.fz[2]); // left turn loads the right side
+  for (const p of Object.values(P)) assert.ok(Math.abs(p.you - p.best) < 0.08, p.name);
 });
 test('what comes next changes the line through the same corner', () => {
   const a = setup('l-next-a'), b = setup('l-next-b'), i = a.secs[0].b + 8; // on the way out of the shared first corner

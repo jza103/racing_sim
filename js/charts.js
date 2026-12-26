@@ -5,13 +5,13 @@ const INK = '#1d2321', INK2 = '#58605b', GRID = '#dfe1d8', YOU = '#d9620a', BEST
 export function traces(box, r, track, onHover) {
   box.innerHTML = '<canvas></canvas>'; const cv = box.firstChild, ctx = cv.getContext('2d');
   const { ch, I, delta, you, best } = r, N = ch.len, ds = track.ds;
-  let hov = -1;
+  let hov = -1; const LEFT = W => (W < 620 ? 78 : 112);
   const draw = () => {
     const b = box.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2), W = b.width, H = b.height, small = W < 620;
     cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const rows = [{ k: 'Speed', u: spdUnit(), f: i => spd(ch.v[i]), g: i => spd(I.v[i]), h: 1.5 }, { k: 'Time lost', u: 's', f: i => delta[i], h: 1 }];
-    if (!small) rows.push({ k: 'Brake', u: '%', f: i => ch.brk[i] * 100, g: i => I.brk[i] * 100, h: 0.8, lo: 0, hi: 100 }, { k: 'Throttle', u: '%', f: i => ch.thr[i] * 100, g: i => I.thr[i] * 100, h: 0.8, lo: 0, hi: 100 });
-    const x0 = 78, x1 = W - 46, X = i => x0 + ((x1 - x0) * i) / (N - 1), top = 20, bot = 8, gap = 10;
+    if (!small) rows.push({ k: 'Weight on front', u: '%', f: i => ch.front[i] * 100, g: i => I.front[i] * 100, h: 0.9 }, { k: 'Brake', u: '%', f: i => ch.brk[i] * 100, g: i => I.brk[i] * 100, h: 0.8, lo: 0, hi: 100 }, { k: 'Throttle', u: '%', f: i => ch.thr[i] * 100, g: i => I.thr[i] * 100, h: 0.8, lo: 0, hi: 100 });
+    const x0 = LEFT(W), x1 = W - 46, X = i => x0 + ((x1 - x0) * i) / (N - 1), top = 20, bot = 8, gap = 10;
     const tot = rows.reduce((a, q) => a + q.h, 0), un = (H - top - bot - gap * (rows.length - 1)) / tot;
     ctx.font = '600 12px BarlowSC, sans-serif'; ctx.textBaseline = 'middle';
     const marks = [[Math.round(best.turn), 'Turn-in'], [Math.round(best.apex), 'Apex'], [r.sec.b - ch.i0 + 4, 'Exit']]; let lastX = -99;
@@ -27,17 +27,17 @@ export function traces(box, r, track, onHover) {
       if (q.g) line(q.g, BEST); line(q.f, YOU);
       ctx.fillStyle = INK2; ctx.textAlign = 'left';
       if (!q.g) ctx.fillText(`${q.f(N - 1) >= 0 ? '+' : '−'}${Math.abs(q.f(N - 1)).toFixed(2)}`, x1 + 6, Y(q.f(N - 1)));
-      else if (q.h > 1) { ctx.fillText(hi, x1 + 6, Y(hi) + 5); ctx.fillText(lo, x1 + 6, Y(lo) - 5); }
+      else if (q.h > 0.85) { hi = Math.round(hi); lo = Math.round(lo); ctx.fillText(hi, x1 + 6, Y(hi) + 5); ctx.fillText(lo, x1 + 6, Y(lo) - 5); }
       y += h + gap;
     }
     if (hov >= 0) {
       const x = X(hov); ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, top - 4); ctx.lineTo(x, H - bot); ctx.stroke();
-      const L = [`You ${spd(ch.v[hov])} ${spdUnit()}, best ${spd(I.v[hov])}`, `Brake ${Math.round(ch.brk[hov] * 100)}% / ${Math.round(I.brk[hov] * 100)}%`, `Throttle ${Math.round(ch.thr[hov] * 100)}% / ${Math.round(I.thr[hov] * 100)}%`, `${delta[hov] >= 0 ? 'Lost' : 'Gained'} ${Math.abs(delta[hov]).toFixed(2)} s so far`];
+      const L = [`You ${spd(ch.v[hov])} ${spdUnit()}, best ${spd(I.v[hov])}`, `Brake ${Math.round(ch.brk[hov] * 100)}% / ${Math.round(I.brk[hov] * 100)}%`, `Throttle ${Math.round(ch.thr[hov] * 100)}% / ${Math.round(I.thr[hov] * 100)}%`, `Weight on front ${Math.round(ch.front[hov] * 100)}% / ${Math.round(I.front[hov] * 100)}%`, `${delta[hov] >= 0 ? 'Lost' : 'Gained'} ${Math.abs(delta[hov]).toFixed(2)} s so far`];
       ctx.font = '500 13px Barlow, sans-serif'; const w = Math.max(...L.map(t => ctx.measureText(t).width)) + 18, bx = x + w + 14 > W ? x - w - 10 : x + 10;
       ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(bx, top, w, L.length * 18 + 10, 6); ctx.fill(); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; L.forEach((t, i) => ctx.fillText(t, bx + 9, top + 14 + i * 18));
     }
   };
-  const mv = e => { const b = box.getBoundingClientRect(); hov = Math.max(0, Math.min(N - 1, Math.round(((e.clientX - b.left - 78) / (b.width - 124)) * (N - 1)))); draw(); onHover(hov); };
+  const mv = e => { const b = box.getBoundingClientRect(); hov = Math.max(0, Math.min(N - 1, Math.round(((e.clientX - b.left - LEFT(b.width)) / (b.width - LEFT(b.width) - 46)) * (N - 1)))); draw(); onHover(hov); };
   cv.addEventListener('pointermove', mv); cv.addEventListener('pointerdown', mv);
   cv.addEventListener('pointerleave', () => { hov = -1; draw(); onHover(-1); });
   draw(); return draw;

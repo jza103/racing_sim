@@ -2,7 +2,7 @@
 //
 // Everything is compared station by station with the solved ideal, so the time
 // lost in each part of a corner is measured rather than guessed.
-import { drag, driveForce } from './car.js';
+import { G, drag, downforce, driveForce } from './car.js';
 import { profile, evaluate, usable } from './solver.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -56,7 +56,7 @@ export function whatsNext(track, sec) {
 export function resample(run, track, i0, i1) {
   const S = run.samples, ds = track.ds, n = i1 - i0 + 1;
   if (n < 5 || !S.length || S[0].s > i0 * ds + ds || S[S.length - 1].s < i1 * ds - ds) return null;
-  const keys = ['t', 'n', 'x', 'y', 'v', 'thr', 'brk', 'steer', 'slipF', 'slipR', 'cut', 'off', 'lock', 'spin'];
+  const keys = ['t', 'n', 'x', 'y', 'v', 'thr', 'brk', 'steer', 'slipF', 'slipR', 'cut', 'off', 'lock', 'spin', 'w0', 'w1', 'w2', 'w3'];
   const o = { i0, i1, len: n }; for (const k of keys) o[k] = new Float64Array(n);
   let q = 1;
   for (let i = 0; i < n; i++) {
@@ -114,10 +114,29 @@ export function features(track, ch, sec, lim) {
 const SHEETS = { 1: 'Braking points', 2: 'The racing line', 3: 'Trail braking', 6: 'Throttle control', 7: 'Where to look', 8: 'Understeer & oversteer', 9: 'Weight transfer', 12: 'The perfect corner' };
 const m = v => `${Math.round(Math.abs(v))} m`, pc = v => `${Math.round(v * 100)}%`;
 
+/** Share of the car's weight on the front tyres along the ideal line. */
+function idealFront(car, I) {
+  const f = new Float64Array(I.len);
+  for (let i = 0; i < I.len; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(I.len - 1, i + 1), ax = (I.v[b] - I.v[a]) / Math.max(I.t[b] - I.t[a], 1e-6), W = car.mass * G, df = downforce(car, I.v[i]);
+    f[i] = (W * car.wf + 0.45 * df - (car.mass * ax * car.h) / car.wb) / (W + df);
+  }
+  return smooth(f, 2);
+}
+
+/** Where the weight sat at the moments that matter, for you and the best lap. */
+export function weightPoints(r) {
+  const { ch, I, you, best } = r, N = ch.len, at = (c, s) => clamp(Math.round(s / r.ds) - c.i0, 0, N - 1);
+  const hard = (c, f) => { if (f.brakeS == null) return null; let p = at(c, f.brakeS); for (let i = p; i <= at(c, f.turnS); i++) if (c.brk[i] > c.brk[p] + 0.02) p = i; return Math.min(N - 1, p + 3); };
+  const pts = [['Braking', hard(ch, you), hard(I, best)], ['Turn-in', at(ch, you.turnS), at(I, best.turnS)], ['Apex', at(ch, you.apexS), at(I, best.apexS)], ['Exit', at(ch, r.sec.b * r.ds), at(I, r.sec.b * r.ds)]];
+  return pts.filter(p => p[1] != null).map(([name, i, j]) => ({ name, i, fz: [ch.w0[i], ch.w1[i], ch.w2[i], ch.w3[i]], you: ch.front[i], best: j == null ? null : I.front[j] }));
+}
+
 /** Compare driver (or plan) channels with the ideal over one section. */
 export function analyse({ track, car, env, line, ped, sec, ch, plan = false }) {
   const lim = usable(track, car), N = ch.len, I = idealChannels(track, car, line, ped, ch.i0, ch.i1);
   const you = features(track, ch, sec, lim), best = features(track, I, sec, lim);
+  if (!plan) { I.front = idealFront(car, I); ch.front = new Float64Array(N); for (let i = 0; i < N; i++) ch.front[i] = (ch.w0[i] + ch.w1[i]) / Math.max(1, ch.w0[i] + ch.w1[i] + ch.w2[i] + ch.w3[i]); }
   const delta = new Float64Array(N); for (let i = 0; i < N; i++) delta[i] = (ch.t[i] - ch.t[0]) - (I.t[i] - I.t[0]);
   const d = i => delta[clamp(Math.round(i), 0, N - 1)];
   const pIn = d(best.turn), pMid = d(best.apex) - d(best.turn), pOut = d(N - 1) - d(best.apex);
@@ -210,7 +229,7 @@ export function analyse({ track, car, env, line, ped, sec, ch, plan = false }) {
   if (Math.abs(exitDiff) < 0.8) good.push('Exit width');
   const span = I.t[N - 1] - I.t[0], rel = total / Math.max(span, 1);
   const grade = F[0]?.key === 'off' ? 3 : rel < 0.018 ? 0 : rel < 0.045 ? 1 : rel < 0.09 ? 2 : 3;
-  return { sec, you, best, delta, total, carry, phases: { entry: pIn, mid: pMid, exit: pOut + carry }, lineLoss, driveLoss, findings: F, good, grade, ch, I, clean: F[0]?.key !== 'off', time: ch.t[N - 1] - ch.t[0] };
+  return { ds: track.ds, sec, you, best, delta, total, carry, phases: { entry: pIn, mid: pMid, exit: pOut + carry }, lineLoss, driveLoss, findings: F, good, grade, ch, I, clean: F[0]?.key !== 'off', time: ch.t[N - 1] - ch.t[0] };
 }
 
 export const GRADES = ['On the limit', 'Strong', 'Getting there', 'Time to find'];
