@@ -36,7 +36,7 @@ main{flex:1;display:flex;min-height:0}
 #dash{position:absolute;left:16px;bottom:16px;background:rgba(29,35,33,.88);color:#fff;border-radius:11px;padding:10px 14px;display:flex;gap:14px;align-items:center}
 #tyres{width:66px;height:78px}
 .speed{width:66px;text-align:center}.speed b{display:block;font:700 40px/1 var(--sc);font-variant-numeric:tabular-nums}.speed span{font-size:13px;color:#b9c0ba}
-.ped{display:flex;gap:6px}.ped i{width:15px;height:74px;background:#454e4a;border-radius:4px;position:relative;overflow:hidden}
+.ped{display:flex;gap:8px}.ped label{font-size:13px;color:#b9c0ba;text-align:center}.ped label i{display:block;margin:0 auto 3px}.ped i{width:24px;height:74px;background:#454e4a;border-radius:4px;position:relative;overflow:hidden}
 .ped u{position:absolute;left:0;right:0;bottom:0;height:100%;transform-origin:bottom;transform:scaleY(0)}
 .b u{background:#ff6a57}.t u{background:#58c784}
 .wheel{width:92px;height:9px;border-radius:5px;background:#454e4a;position:relative}.wheel u{position:absolute;left:50%;top:-3px;width:5px;height:15px;margin-left:-2px;border-radius:2px;background:#fff}
@@ -130,3 +130,11 @@ details p{margin:8px 0 0!important}
 #views button{background:none;border:0;color:#d4d9d3;padding:7px 12px;border-radius:6px;font-weight:600;font-size:15px}
 #views button[aria-pressed=true]{background:var(--paper);color:var(--ink)}
 @media (max-width:760px),(pointer:coarse) and (max-height:560px){#views{left:8px;top:8px}#views button{padding:8px 8px;font-size:14px}[data-mode=plan] #legend{top:auto;bottom:8px}}
+.ped s{position:absolute;left:0;right:0;height:5px;margin-bottom:-2px;background:#b9a2ff;box-shadow:0 0 0 1.5px #1d2321}
+.wheel s{position:absolute;left:50%;top:-6px;width:7px;height:21px;margin-left:-3px;border-radius:2px;background:#b9a2ff}
+.steer{font-size:13px;color:#b9c0ba;text-align:center;width:112px}.steer .wheel{margin:8px auto 12px}
+#dash em{display:block;font-style:normal;font-weight:600;font-size:14px;color:#c9b8ff;white-space:nowrap}#dash #key{font-size:13px;margin-top:4px}
+#tgap{font:600 16px var(--sc);color:#dfe3de;white-space:nowrap}
+#hud:not(.vs) s,#hud:not(.vs) em{display:none!important}
+.touch .steer{display:none}.touch .ped label{font-size:0}.touch #tgap{font-size:14px}.touch #timer{font-size:23px;gap:8px;padding:7px 11px}.touch #tdelta{font-size:18px;min-width:44px}
+@media (max-width:480px){.touch #timer{flex-wrap:wrap;max-width:142px;gap:0 8px}.touch #dash{top:86px}}

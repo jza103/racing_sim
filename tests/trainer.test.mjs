@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { CARS, makeCar, envelope, NW } from '../js/car.js';
 import { getTrack, trackList } from '../js/tracks.js';
@@ -36,6 +37,14 @@ test('lap-time gradient matches finite differences', () => {
 test('circuits close and match their published lengths', () => {
   for (const [id, L] of [['limerock', 2372], ['laguna', 3602]]) { const t = getTrack(id); assert.ok(Math.abs(t.L - L) < 2); assert.ok(Math.hypot(t.x[0] - t.x[t.N - 1], t.y[0] - t.y[t.N - 1]) < 4); }
 });
+test('flat out on a straight, the sim and the best lap accelerate equally', () => {
+  for (const id of Object.keys(CARS)) {
+    const c = makeCar(CARS[id]), e = envelope(c), t = getTrack('l-exit'), L = solve(t, c, e, { iters: 900 }), i0 = Math.round(t.corners[0].s1 / t.ds) + 25, S = makeSim(c, t);
+    S.place(i0, L.n[i0], L.v[i0], L); assert.equal(S.loc.i, i0); assert.ok(Math.abs(S.loc.n - L.n[i0]) < 1e-6);
+    while (S.loc.i < i0 + 130) S.step(1 / 240, { steer: 0, thr: 1, brk: 0 });
+    assert.ok(Math.abs(S.vx - L.v[i0 + 130]) < 0.25, `${id} speed`); assert.ok(Math.abs(S.t - (L.t[i0 + 130] - L.t[i0])) < 0.06, `${id} time`);
+  }
+});
 test('ideal line beats centreline and hand-made lines, and stays on the road', () => {
   for (const { id } of trackList()) { const w = setup(id), lim = usable(w.track, car); assert.ok(w.line.T < evaluate(w.track, env, new Float64Array(w.track.N)).T - 0.15, id); assert.ok(w.line.n.every(n => Math.abs(n) <= lim + 1e-6)); }
 });
@@ -51,6 +60,14 @@ test('coaching names the real mistake', () => {
   assert.equal(report(w, drive(w, evaluate(w.track, env, w.line.n.map((_, i) => w.line.n[Math.min(N - 1, i + 5)])), 0.98)).findings[0].key, 'early');
   assert.ok(['slow', 'throttle'].includes(report(w, drive(w, w.line, 0.86)).findings[0].key));
   const mid = report(w, drive(w, evaluate(w.track, env, new Float64Array(N)), 0.98)); assert.ok(mid.lineLoss > mid.driveLoss);
+});
+test('every section starts before the best lap brakes for that corner', () => {
+  const P = JSON.parse(readFileSync(new URL('../data/ideal.json', import.meta.url)));
+  for (const id of Object.keys(CARS)) for (const { id: tid } of trackList()) {
+    const t = getTrack(tid), c = makeCar(CARS[id]), L = evaluate(t, envelope(c), Float64Array.from(P[`${id}/${tid}`], v => v / 1000)), ped = A.idealPedals(t, c, L), S = A.sections(t, L);
+    S.forEach((s, k) => { assert.ok(s.end > s.start && (!k || s.start > S[k - 1].start), `${tid} order`); const joined = k && s.start <= Math.round((S[k - 1].corner.s0 + S[k - 1].corner.s1) / 2 / t.ds); // linked corners can brake straight through
+      if (!joined) for (let i = s.start; i < Math.min(s.start + 5, s.a); i++) assert.ok(ped.brk[i] < 0.1, `${id} ${tid} ${s.corner.id} already braking at the start (${s.start}, corner ${s.a})`); });
+  }
 });
 test('trail braking is worth time, and coaching notices when it is missing', () => {
   const hatch = makeCar(CARS.hatch), henv = envelope(hatch), track = getTrack('l-trail'), line = solve(track, hatch, henv, { iters: 900 });

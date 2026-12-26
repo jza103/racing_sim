@@ -17,8 +17,9 @@ export const ASSISTS = {
 export function makeSim(car, track, assist = 'full') {
   const S = { car, track, assist: ASSISTS[assist], t: 0, x: 0, y: 0, yaw: 0, vx: 0, vy: 0, r: 0, ax: 0, ay: 0, steer: 0, thr: 0, brk: 0, delta: 0,
     fz: [1, 1, 1, 1].map(() => car.fz0), use: [0, 0, 0, 0], slipF: 0, slipR: 0, lock: false, spin: false, cut: 0, off: 0, loc: null };
-  S.place = (s, n, v, line) => {
-    const t = track; let i = Math.round(s / t.ds); i = t.closed ? ((i % t.N) + t.N) % t.N : Math.max(0, Math.min(t.N - 1, i));
+  /** Put the car at a station (an index along the track, not metres). */
+  S.place = (at, n, v, line) => {
+    const t = track; let i = Math.round(at); i = t.closed ? ((i % t.N) + t.N) % t.N : Math.max(0, Math.min(t.N - 1, i));
     S.x = t.x[i] + n * t.nx[i]; S.y = t.y[i] + n * t.ny[i];
     S.yaw = t.th[i];
     if (line) { const j = t.closed ? (i + 1) % t.N : Math.min(i + 1, t.N - 1); if (j !== i) S.yaw = Math.atan2(line.y[j] - line.y[i], line.x[j] - line.x[i]); }

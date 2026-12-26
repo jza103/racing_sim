@@ -80,7 +80,7 @@ export function makeView(canvas) {
     world(); ctx.lineWidth = 0.7; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.moveTo(track.x[j] + a * track.nx[j], track.y[j] + a * track.ny[j]); ctx.lineTo(track.x[j] + b * track.nx[j], track.y[j] + b * track.ny[j]); ctx.stroke();
     const c = side * (h + 7); V.label(track.x[j] + c * track.nx[j], track.y[j] + c * track.ny[j], text, { bg: '#fff', fg: '#1d2321' });
   };
-  V.car = (x, y, yaw, car, { color = COL.you, ghost = false, sim = null } = {}) => {
+  V.car = (x, y, yaw, car, { color = COL.you, ghost = false, sim = null, brake = false } = {}) => {
     world(); ctx.translate(x, y); ctx.rotate(yaw); const s = Math.max(1, 13 / (car.len * V.cam.z)); ctx.scale(s, s);
     const L = car.len, W = car.wid; ctx.globalAlpha = ghost ? 0.62 : 1;
     if (!ghost) for (let i = 0; i < 4; i++) {
@@ -91,6 +91,7 @@ export function makeView(canvas) {
     const bx = sim ? -sim.ax * 0.011 : 0, by = sim ? -sim.ay * 0.011 : 0;
     ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(-L / 2 + bx, -W / 2 + by + 0.08, L, W - 0.16, [0.4, 0.75, 0.75, 0.4]); ctx.fill();
     if (!ghost) { ctx.fillStyle = '#1d2321'; ctx.beginPath(); ctx.roundRect(-L * 0.24 + bx, -W * 0.38 + by, L * 0.45, W * 0.76, 0.35); ctx.fill(); ctx.fillStyle = color; ctx.fillRect(-L * 0.15 + bx, -W * 0.33 + by, L * 0.23, W * 0.66); if (sim?.brk > 0.05) { ctx.fillStyle = '#ff2a1c'; ctx.fillRect(-L / 2 + bx, -W * 0.42, 0.22, W * 0.24); ctx.fillRect(-L / 2 + bx, W * 0.18, 0.22, W * 0.24); } }
+    if (ghost && brake) { ctx.fillStyle = '#ff2a1c'; ctx.globalAlpha = 0.9; ctx.fillRect(-L / 2, -W * 0.42, 0.3, W * 0.84); }
     ctx.globalAlpha = 1;
   };
   /** Small map of the whole track in a corner of the screen, with one part picked out. */
@@ -105,27 +106,29 @@ export function makeView(canvas) {
     const [x0, y0] = P(i0); ctx.beginPath(); ctx.arc(x0, y0, 5, 0, 7); ctx.fillStyle = COL.you; ctx.fill();
   };
   /** Load on each tyre, drawn at the wheels: size is weight, colour is grip in use. */
-  V.weights = (x, y, yaw, car, fz, use, slide) => {
+  V.weights = (x, y, yaw, car, fz, use, slide, ghost) => {
     const c = Math.cos(yaw), s = Math.sin(yaw), k = Math.max(1, 21 / (car.wid * V.cam.z)), unit = Math.max(8, 0.9 * V.cam.z);
     for (let i = 0; i < 4; i++) { // spread out a little so the circles stay readable around a small car
       const px = (i < 2 ? car.a : -car.b) * Math.max(1, k * 0.62), py = (i % 2 ? -1 : 1) * car.tw * 0.62 * k;
       const [sx, sy] = V.toScreen(x + px * c - py * s, y + px * s + py * c), q = Math.max(0, fz[i] / car.fz0);
       screen(); ctx.beginPath(); ctx.arc(sx, sy, Math.max(1.5, unit * Math.min(q, 2.2)), 0, 7);
-      ctx.fillStyle = slide?.[i] ? 'rgba(255,96,76,.92)' : use && use[i] > 0.9 ? 'rgba(243,198,75,.9)' : 'rgba(236,240,236,.82)'; ctx.fill();
-      ctx.lineWidth = 1.5; ctx.strokeStyle = '#1d2321'; ctx.stroke();
+      ctx.fillStyle = ghost ? 'rgba(167,139,250,.5)' : slide?.[i] ? 'rgba(255,96,76,.92)' : use && use[i] > 0.9 ? 'rgba(243,198,75,.9)' : 'rgba(236,240,236,.82)'; ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = ghost ? 'rgba(77,43,156,.8)' : '#1d2321'; ctx.stroke();
     }
   };
   return V;
 }
 
-/** Four tyres: circle size is load, fill is how much of the grip is in use. */
-export function drawTyres(cv, S) {
+/** Four tyres: circle size is load, fill is how much of the grip is in use. Purple rings: the best lap's load. */
+export function drawTyres(cv, S, best) {
   const c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height);
   c.strokeStyle = '#717b76'; c.lineWidth = 4; c.beginPath(); c.roundRect(64, 34, 48, 140, 18); c.stroke();
   for (let i = 0; i < 4; i++) {
     const x = i % 2 ? 134 : 42, y = i < 2 ? 52 : 156, r = 8 + 25 * Math.sqrt(Math.max(0, S.fz[i]) / (S.car.fz0 * 1.6)), u = S.use[i];
     const slide = (i < 2 ? S.slipF : S.slipR) > 1.15;
     c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = '#56605b'; c.fill();
+    const ring = best && 8 + 25 * Math.sqrt(Math.max(0, best[i]) / (S.car.fz0 * 1.6));
     c.beginPath(); c.arc(x, y, r * Math.min(1, Math.sqrt(u)), 0, 7); c.fillStyle = slide ? '#ff6a57' : u > 0.9 ? '#f3c64b' : '#d8ddd8'; c.fill();
+    if (ring) { c.beginPath(); c.arc(x, y, ring, 0, 7); c.lineWidth = 4; c.strokeStyle = '#b9a2ff'; c.stroke(); }
   }
 }

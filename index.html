@@ -25,12 +25,12 @@
   <section id="stage">
     <canvas id="view" aria-label="Track, seen from above"></canvas>
     <div id="hud" aria-hidden="true">
-      <div id="timer"><b id="tnow">0.00</b><span id="tdelta"></span></div>
+      <div id="timer"><b id="tnow">0.00</b><span id="tdelta"></span><small id="tgap"></small></div>
       <div id="dash">
         <canvas id="tyres" width="176" height="208"></canvas>
-        <div class="speed"><b id="spd">0</b><span id="spdu">mph</span></div>
-        <div class="ped"><i class="b"><u id="pb"></u></i><i class="t"><u id="pt"></u></i></div>
-        <div class="wheel"><u id="pw"></u></div>
+        <div class="speed"><b id="spd">0</b><span id="spdu">mph</span><em id="spdb"></em></div>
+        <div class="ped"><label><i class="b"><u id="pb"></u><s id="bb"></s></i>Brake</label><label><i class="t"><u id="pt"></u><s id="bt"></s></i>Gas</label></div>
+        <div class="steer"><div class="wheel"><s id="bw"></s><u id="pw"></u></div>Steering<em id="key">Purple: best lap here</em></div>
       </div>
     </div>
     <div id="toast" role="status"></div>

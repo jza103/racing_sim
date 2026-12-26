@@ -2,7 +2,7 @@
 //
 // Everything is compared station by station with the solved ideal, so the time
 // lost in each part of a corner is measured rather than guessed.
-import { G, drag, downforce, driveForce } from './car.js';
+import { G, NV, VSTEP, SLIP_PEAK, slipFor, drag, downforce, driveForce } from './car.js';
 import { profile, evaluate, usable } from './solver.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -26,13 +26,15 @@ export function idealPedals(track, car, line) {
 export function sections(track, line) {
   const N = track.N, ds = track.ds, C = track.corners;
   const starts = C.map((c, k) => {
-    const a = Math.round(c.s0 / ds), b = Math.round(c.s1 / ds), floor = k ? Math.round(C[k - 1].s1 / ds) + 2 : 0;
-    let m = a; for (let i = a; i <= b; i++) if (line.v[i % N] < line.v[m % N]) m = i;
-    let p = m; while (p > floor && line.v[p - 1] >= line.v[p] - 1e-3) p--;
+    const a = Math.round(c.s0 / ds), b = Math.round(c.s1 / ds), floor = k ? Math.round((C[k - 1].s0 + C[k - 1].s1) / 2 / ds) : 0; // braking can start before the last corner ends
+    let m = a; for (let i = Math.max(floor, a - 15); i <= b; i++) if (line.v[i % N] < line.v[m % N]) m = i;
+    // Walk back to where the slowing begins, stepping over small ripples in speed.
+    const back = i => { while (i > floor && (line.v[i - 1] >= line.v[i] - 1e-3 || [3, 6].some(d => line.v[Math.max(floor, i - d)] > line.v[i] + 0.02))) i--; return i; };
+    const p = Math.min(back(m), back(a));
     return Math.max(floor, Math.min(p, a) - Math.round(35 / ds));
   });
   return C.map((c, k) => {
-    const last = k === C.length - 1, start = starts[k];
+    const last = k === C.length - 1, start = starts[k]; // the clock starts about 35 m before the brakes
     const a = Math.round(c.s0 / ds), b = Math.round(c.s1 / ds);
     const end = last ? (track.closed ? N + starts[0] : N - 2) : starts[k + 1];
     return { k, corner: c, a, b, start, end, lapStart: k ? start : 0, lapEnd: last ? (track.closed ? N : N - 2) : starts[k + 1], drillEnd: Math.min(end, b + Math.round(220 / ds)), next: last ? (track.closed ? C[0] : null) : C[k + 1] };
@@ -113,6 +115,19 @@ export function features(track, ch, sec, lim) {
 
 const SHEETS = { 1: 'Braking points', 2: 'The racing line', 3: 'Trail braking', 6: 'Throttle control', 7: 'Where to look', 8: 'Understeer & oversteer', 9: 'Weight transfer', 12: 'The perfect corner' };
 const m = v => `${Math.round(Math.abs(v))} m`, pc = v => `${Math.round(v * 100)}%`;
+
+/** Steering and tyre loads the best lap has at every station, in the same units as the sim. */
+export function idealState(track, car, env, line) {
+  const N = track.N, w = i => (track.closed ? (i + N) % N : clamp(i, 0, N - 1)), fz = [0, 1, 2, 3].map(() => new Float64Array(N)), steer = new Float64Array(N);
+  let ax = new Float64Array(N); for (let i = 0; i < N; i++) { const j = w(i + 1), k = j === i ? i - 1 : i; ax[i] = j === i ? ax[i - 1] : (line.v[j] ** 2 - line.v[k] ** 2) / (2 * line.d[k]); } ax = smooth(ax, 2);
+  for (let i = 0; i < N; i++) {
+    const v = line.v[i], ay = v * v * line.k[i], W = car.mass * G, df = downforce(car, v), dl = (car.mass * ax[i] * car.h) / car.wb, lf = clamp((2 * ay * car.h) / (G * car.tw), -1, 1);
+    const f = W * car.wf + df * 0.45 - dl, b = W * (1 - car.wf) + df * 0.55 + dl, q = v / VSTEP, a = Math.min(NV - 2, q | 0), top = env.ayMax[a] + (env.ayMax[a + 1] - env.ayMax[a]) * Math.min(1, q - a);
+    fz[0][i] = f / 2 * (1 - lf); fz[1][i] = f / 2 * (1 + lf); fz[2][i] = b / 2 * (1 - lf); fz[3][i] = b / 2 * (1 + lf);
+    steer[i] = Math.sign(ay) * slipFor(Math.min(1, Math.abs(ay) / top)) / (SLIP_PEAK * 1.2);
+  }
+  return { fz, steer };
+}
 
 /** Share of the car's weight on the front tyres along the ideal line. */
 function idealFront(car, I) {
