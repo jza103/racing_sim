@@ -125,3 +125,8 @@ details p{margin:8px 0 0!important}
 .touch[data-mode=drive][data-state=run] #menu{display:block}
 .wt{display:flex;gap:4px;margin:4px 0 8px}.wt figure{flex:1;margin:0;text-align:center;min-width:0}.wt svg{width:100%;max-width:84px}
 .wt figcaption{font-size:14px;line-height:1.3;font-variant-numeric:tabular-nums}.wt b,.wt small{display:block}.wt small{color:var(--ink2);font-size:14px}
+#views{display:none;position:absolute;left:12px;top:12px;background:rgba(29,35,33,.9);border-radius:9px;padding:3px}
+[data-mode=plan] #views{display:flex}
+#views button{background:none;border:0;color:#d4d9d3;padding:7px 12px;border-radius:6px;font-weight:600;font-size:15px}
+#views button[aria-pressed=true]{background:var(--paper);color:var(--ink)}
+@media (max-width:760px),(pointer:coarse) and (max-height:560px){#views{left:8px;top:8px}#views button{padding:8px 8px;font-size:14px}[data-mode=plan] #legend{top:auto;bottom:8px}}

@@ -13,7 +13,7 @@ const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('rlt.' 
 const sgn = (v, p = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(p)}`;
 const lapFmt = t => (t >= 60 ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : t.toFixed(2));
 
-const set = { assist: 'full', guide: 2, ghost: true, camera: 'heading', metric: false, mouse: false, weight: true, ...store.get('set', {}) };
+const set = { assist: 'full', guide: 2, ghost: true, camera: 'heading', metric: false, mouse: false, weight: true, planView: 'corner', ...store.get('set', {}) };
 A.units.metric = set.metric;
 let customSpec = store.get('custom', null);
 const G = { mode: 'drive', state: 'ready', trackId: 'l-90', carId: 'roadster', secIdx: 0 };
@@ -197,18 +197,44 @@ let plan = null;
 function openPlan() {
   if (G.secIdx < 0) G.secIdx = 0; const s = sec();
   const saved = store.get(`plan.${track.id}.${G.secIdx}`, null);
-  plan = { s, handles: saved || A.planHandles(track, s), show: false, drag: -1 };
+  if (planGuide) planGuide = null;
+  plan = { s, handles: saved || A.planHandles(track, s), show: plan?.show && plan.s === s, drag: -1, touched: !!saved };
   framePlan(); scorePlan(); chips();
 }
-function framePlan() { view.fit(plan.s.start, plan.s.b + 30, 46); }
+// How much road to show while planning: this corner, on to the next one, or everything.
+const planViews = () => (secs.length > 1 ? [['corner', 'This corner'], ['next', 'And the next'], ['all', 'Whole track']] : [['corner', 'This corner'], ['all', 'Whole track']]);
+const planView = () => (planViews().some(v => v[0] === set.planView) ? set.planView : 'corner');
+const nextSec = s => (s.k + 1 < secs.length ? { q: secs[s.k + 1], o: 0 } : track.closed && secs.length > 1 ? { q: secs[0], o: track.N } : null);
+function framePlan() {
+  const v = planView(), s = plan.s, n = nextSec(s), top = 52;
+  if (v === 'all') view.fit(0, track.N - 1, 40, 0, top); else view.fit(s.start, v === 'next' && n ? n.q.b + n.o + 24 : s.b + 30, 46, 0, top);
+  $('views').innerHTML = planViews().map(([k, t]) => `<button data-v="${k}" aria-pressed="${k === v}">${t}</button>`).join('') + '<button data-v="fit" title="Fit to screen" aria-label="Fit to screen">Fit</button>';
+}
+function setPlanView(v) { if (v !== 'fit') { set.planView = v; store.set('set', set); } framePlan(); planPanel(); chips(); }
+const savedPlan = k => (plan && k === plan.s.k ? (plan.touched ? plan.handles : null) : store.get(`plan.${track.id}.${k}`, null));
+/** Every corner planned so far, joined into one line. Corners not planned yet use the best line. */
+function wholePlan() {
+  let n = line.n; const done = [], lim = usable(track, car), on = new Uint8Array(track.N);
+  secs.forEach((s, k) => { const h = savedPlan(k); if (!h) return; n = A.planOffsets(track, { n }, h, lim); done.push(k); for (let i = h[0].i - 22; i <= h[h.length - 1].i + 22; i++) if (track.closed || (i >= 0 && i < track.N)) on[wrap(i)] = 1; });
+  const mine = evaluate(track, env, n); return { mine, done, path: view.linePath(mine), drawn: view.linePath(mine, 0, track.closed ? track.N : track.N - 1, i => on[i]) };
+}
 function scorePlan(quiet) {
   plan.r = A.scorePlan({ track, car, env, line, ped, sec: plan.s, handles: plan.handles });
   plan.path = view.linePath(plan.r.mine, plan.s.start - 25, plan.s.b + 45);
+  plan.all = wholePlan();
   if (!quiet) planPanel(); else { const b = document.querySelector('#plg'); if (b) b.textContent = sgn(plan.r.total) + ' s'; }
 }
+function planOverview() {
+  const w = plan.all, d = w.mine.T - line.T, g = d < 0.05 ? 0 : d < 0.4 ? 1 : d < 1.2 ? 2 : 3;
+  panel(`<h2>Plan ${track.closed ? 'the lap' : 'the whole road'}</h2><p class="sub">Look for the corners that lead onto the longest runs, and plan those exits first. Then work backwards: each corner has to put you where the next one needs you.</p>
+    ${w.done.length ? `<div class="big g${g}">${sgn(d)} s</div><p class="sub">${w.done.length} of ${secs.length} planned. Corners you have not planned use the best line.</p>` : '<p>Pick a corner on the map or below to start drawing.</p>'}
+    <div class="act">${btn('reveal', plan.show ? 'Hide best line' : 'Show best line')}${w.done.length ? btn('driveall', track.closed ? 'Drive this lap' : 'Drive it', 1) : ''}</div>
+    <h3>Corners in order</h3><div class="rows">${secs.map(s => { const n = A.whatsNext(track, s), run = n.gap ?? (track.N - s.b) * track.ds; return `<button data-plan="${s.k}"><span>${esc(s.corner.id)} ${esc(s.corner.name)}<small>${TYPES[s.corner.type].label}. ${n.linked ? `Next corner only ${Math.round(run)} m later` : `Then ${Math.round(run / 10) * 10} m of run`}</small></span><small>${savedPlan(s.k) ? 'Planned' : ''}</small></button>`; }).join('')}</div>`);
+}
 function planPanel() {
+  if (planView() === 'all' && secs.length > 1) return planOverview();
   const r = plan.r, s = plan.s, y = r.you, b = r.best, U = A.spdUnit(), g = r.total < 0.05 ? 0 : r.total < 0.2 ? 1 : r.total < 0.5 ? 2 : 3;
-  panel(`<h2>Plan ${esc(track.closed ? s.corner.id + ' ' + s.corner.name : track.name)}</h2><p class="sub">Drag the white points to draw your line. The time assumes the car is driven perfectly along it, so what you see is the line alone.</p>
+  panel(`<h2>Plan ${esc(track.closed ? s.corner.id + ' ' + s.corner.name : track.name)}</h2><p class="sub">Drag the white points to draw your line. Drag the grass to move the map, and scroll or pinch to zoom. The time assumes the car is driven perfectly along it, so what you see is the line alone.</p>
     <div class="big g${g}" id="plg">${sgn(r.total)} s</div><p class="sub">${track.closed ? 'On the whole lap, compared with the best line' : 'Compared with the best line'}</p>
     <table><tr><th></th><th>Your line</th><th>Best</th></tr><tr><td>Slowest speed (${U})</td><td>${A.spd(y.vmin)}</td><td>${plan.show ? A.spd(b.vmin) : '?'}</td></tr><tr><td>Speed after the corner (${U})</td><td>${A.spd(y.vexit)}</td><td>${plan.show ? A.spd(b.vexit) : '?'}</td></tr></table>
     <div class="act">${btn('reveal', plan.show ? 'Hide best line' : 'Show best line')}${btn('driveplan', 'Drive it', 1)}${btn('clearplan', 'Start over', 1)}</div>
@@ -275,7 +301,7 @@ function setMode(m) {
 }
 function hintStart() { $('hint').innerHTML = G.mode !== 'drive' ? '' : body.classList.contains('touch') ? 'Touch the pedals to start' : '<b>Throttle to start.</b> Arrow keys or WASD, or a controller'; }
 function chips() {
-  const h = secs.map((s, k) => { const b = store.get(`h.${track.id}.${specKey(specOf(G.carId))}.${k}.b`, null); return `<button data-sec="${k}" aria-pressed="${G.secIdx === k}">${esc(track.closed || secs.length > 1 ? s.corner.id : s.corner.name)}${b != null ? `<small title="Your best">${sgn(b)}</small>` : ''}</button>`; }).join('');
+  const h = secs.map((s, k) => { const b = store.get(`h.${track.id}.${specKey(specOf(G.carId))}.${k}.b`, null); return `<button data-sec="${k}" aria-pressed="${G.secIdx === k && !(G.mode === 'plan' && secs.length > 1 && planView() === 'all')}">${esc(track.closed || secs.length > 1 ? s.corner.id : s.corner.name)}${b != null ? `<small title="Your best">${sgn(b)}</small>` : ''}</button>`; }).join('');
   $('corners').innerHTML = (secs.length > 1 && G.mode !== 'plan' ? `<button data-sec="-1" aria-pressed="${G.secIdx < 0}">${track.closed ? 'Full lap' : 'Whole thing'}</button>` : '') + h;
 }
 function fillSelects() {
@@ -320,7 +346,8 @@ function action(a) {
   else if (a === 'plan') { G.secIdx = Math.max(0, G.secIdx); setMode('plan'); }
   else if (a === 'lap') { G.secIdx = -1; report = null; setState('done'); $('legend').innerHTML = ''; $('charts').hidden = true; chips(); lapPanel(); frameLap(); }
   else if (a === 'reveal') { plan.show = !plan.show; planPanel(); }
-  else if (a === 'clearplan') { plan.handles = A.planHandles(track, plan.s); store.set(`plan.${track.id}.${G.secIdx}`, null); scorePlan(); }
+  else if (a === 'driveall') { const path = plan.all.path; G.secIdx = secs.length > 1 ? -1 : 0; planGuide = { sec: G.secIdx, track: track.id, path }; setMode('drive'); }
+  else if (a === 'clearplan') { plan.touched = false; plan.handles = A.planHandles(track, plan.s); store.set(`plan.${track.id}.${G.secIdx}`, null); scorePlan(); }
   else if (a === 'driveplan') { const p = plan; setMode('drive'); run.plan = p.path; planGuide = { sec: G.secIdx, track: track.id, path: p.path }; }
   else if (a === 'drivecustom') { customSpec = cmpSpec(); store.set('custom', customSpec); G.carId = 'custom'; G.mode = 'drive'; load(); }
 }
@@ -339,7 +366,7 @@ function wire() {
     if (c) { if (c.dataset.cal === '1') input.calibrate(t => { const el = $('cal'); if (el) el.textContent = t; }); else { const p = store.get('pads', {}); delete p[input.pad]; store.set('pads', p); settings(); } } };
   $('panel').onclick = e => {
     const q = e.target.closest('button'); if (!q) return; const d = q.dataset;
-    if (d.a) action(d.a); else if (d.sec) { pickSec(+d.sec); } else if (d.track) pickTrack(d.track, 'drive');
+    if (d.a) action(d.a); else if (d.plan) { set.planView = 'corner'; store.set('set', set); pickSec(+d.plan); } else if (d.sec) { pickSec(+d.sec); } else if (d.track) pickTrack(d.track, 'drive');
     else if (d.rep) { const r = lapReport.results.find(x => x.sec.k === +d.rep); G.secIdx = +d.rep; showReport(r, lapReport.samples); chips(); drillPanel(); }
     else if (d.d) { cmp.drive = d.d; comparePanel(); runCompare(); }
     else if (d.q) { const s = specOf(G.carId); Object.assign(cmp, { drive: s.drive, kw: s.kw, mass: s.mass, mu: s.mu }); if (d.q === 'pow') cmp.kw = Math.min(600, s.kw * 2); else if (d.q === 'light') cmp.mass = Math.round(s.mass * 0.075) * 10; else cmp.drive = d.q; comparePanel(); runCompare(); }
@@ -347,16 +374,32 @@ function wire() {
   };
   $('panel').oninput = e => { const k = e.target.dataset.k; if (!k) return; cmp[k] = +e.target.value; $('v-' + k).textContent = { kw: hp, mass: kg, mu: v => v.toFixed(2) + ' g' }[k](cmp[k]); runCompare(); };
   const cv = $('view'), pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  const near = (x, y) => { let b = -1, d = 30; plan.handles.forEach((h, i) => { const [hx, hy] = view.toScreen(...hxy(h)), q = Math.hypot(hx - x, hy - y); if (q < d) { d = q; b = i; } }); return b; };
-  cv.addEventListener('pointerdown', e => { if (G.mode !== 'plan') return; const [x, y] = pos(e); plan.drag = near(x, y); if (plan.drag >= 0) { cv.setPointerCapture(e.pointerId); e.preventDefault(); } });
+  $('views').onclick = e => { const v = e.target.dataset.v; if (v) { setPlanView(v); e.target.blur(); } };
+  // Wheel or pinch zooms, dragging empty ground moves the map.
+  const zoomAt = (x, y, f) => { const c = view.cam, [wx, wy] = view.toWorld(x, y); c.z = Math.max(0.12, Math.min(24, c.z * f)); const [nx, ny] = view.toWorld(x, y); c.x += wx - nx; c.y += wy - ny; };
+  const touches = new Map(); let pan = null;
+  cv.addEventListener('wheel', e => { if (G.mode !== 'plan' || !plan) return; e.preventDefault(); zoomAt(...pos(e), Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.0035)); }, { passive: false });
+  const labelAt = (x, y) => { let b = -1, d = 26; if (planView() === 'all') secs.forEach(s => { const [lx, ly] = view.toScreen(...labelPos(s)), q = Math.hypot(lx - x, ly - y); if (q < d) { d = q; b = s.k; } }); return b; };
+  const near = (x, y) => { let b = -1, d = Math.min(30, view.cam.z * 9); if (planView() === 'all' && view.cam.z < 1.6) return -1; plan.handles.forEach((h, i) => { const [hx, hy] = view.toScreen(...hxy(h)), q = Math.hypot(hx - x, hy - y); if (q < d) { d = q; b = i; } }); return b; };
+  cv.addEventListener('pointerdown', e => { if (G.mode !== 'plan') return; const [x, y] = pos(e); e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ }
+    touches.set(e.pointerId, [x, y]); if (touches.size > 1) { plan.drag = -1; pan = null; return; }
+    plan.drag = near(x, y); if (plan.drag < 0) pan = { x, y, moved: 0, mini: miniBox && x > miniBox.x && x < miniBox.x + miniBox.w && y > miniBox.y && y < miniBox.y + miniBox.h }; });
   cv.addEventListener('pointermove', e => {
-    if (G.mode !== 'plan' || !plan) return; const [x, y] = pos(e); if (plan.drag < 0) { cv.style.cursor = near(x, y) >= 0 ? 'grab' : ''; return; }
+    if (G.mode !== 'plan' || !plan) return; const [x, y] = pos(e);
+    if (touches.size > 1 && touches.has(e.pointerId)) { // pinch
+      const o = [...touches.entries()].find(t => t[0] !== e.pointerId)[1], p = touches.get(e.pointerId), was = Math.hypot(p[0] - o[0], p[1] - o[1]), now = Math.hypot(x - o[0], y - o[1]);
+      touches.set(e.pointerId, [x, y]); if (was > 10) zoomAt((x + o[0]) / 2, (y + o[1]) / 2, now / was); return;
+    }
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, [x, y]);
+    if (pan) { const [ax, ay] = view.toWorld(pan.x, pan.y), [bx, by] = view.toWorld(x, y); pan.moved += Math.hypot(x - pan.x, y - pan.y); if (pan.moved > 5) { view.cam.x += ax - bx; view.cam.y += ay - by; } pan.x = x; pan.y = y; return; }
+    if (plan.drag < 0) { cv.style.cursor = near(x, y) >= 0 ? 'grab' : labelAt(x, y) >= 0 ? 'pointer' : 'move'; return; }
     const H = plan.handles, i = plan.drag, [wx, wy] = view.toWorld(x, y), lim = usable(track, car); let best = 1e9, at = H[i].i;
     const lo = i ? H[i - 1].i + 3 : plan.s.start - 8, hi = i < H.length - 1 ? H[i + 1].i - 3 : plan.s.b + 36;
     for (let j = lo; j <= hi; j++) { const w = wrap(j), d = (track.x[w] - wx) ** 2 + (track.y[w] - wy) ** 2; if (d < best) { best = d; at = j; } }
-    const w = wrap(at); H[i] = { i: at, n: Math.max(-lim, Math.min(lim, (wx - track.x[w]) * track.nx[w] + (wy - track.y[w]) * track.ny[w])) }; scorePlan(true);
+    const w = wrap(at); H[i] = { i: at, n: Math.max(-lim, Math.min(lim, (wx - track.x[w]) * track.nx[w] + (wy - track.y[w]) * track.ny[w])) }; plan.touched = true; scorePlan(true);
   });
-  const up = () => { if (plan?.drag >= 0) { plan.drag = -1; store.set(`plan.${track.id}.${G.secIdx}`, plan.handles); planPanel(); } };
+  const up = e => { touches.delete(e.pointerId); if (pan) { const p = pan; pan = null; if (p.moved <= 5) { const k = labelAt(p.x, p.y); if (k >= 0) { set.planView = 'corner'; store.set('set', set); pickSec(k); } else if (p.mini) setPlanView('all'); } }
+    if (plan?.drag >= 0) { plan.drag = -1; store.set(`plan.${track.id}.${G.secIdx}`, plan.handles); planPanel(); } };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   new ResizeObserver(() => { view.resize(); if (!secs) return; camSnap = true; if (G.mode === 'plan') framePlan(); else if (G.mode === 'compare') frameCompare(); else if (G.mode === 'learn') frameLap(); else if (G.state === 'done') { report ? frameReport() : frameLap(); redraw?.(); } }).observe($('stage'));
 }
@@ -425,12 +468,26 @@ function drawStatic() {
   else if (G.mode === 'learn') { view.stroke(guidePaths.all, COL.best, 2.5); cornerLabels(); }
   else {
     if (plan.show) view.stroke(guidePaths.all, COL.best, 3); view.stroke(plan.path, COL.plan, 3, plan.show ? [9, 6] : null);
-    plan.handles.forEach((h, i) => view.dot(...hxy(h), plan.drag === i ? 12 : 9, '#fff'));
+    const all = planView() === 'all', z = view.cam.z; view.stroke(plan.all.drawn, 'rgba(255,255,255,.75)', 2.5);
+    if (!all || z >= 1.6) plan.handles.forEach((h, i) => view.dot(...hxy(h), plan.drag === i ? 12 : Math.min(9, 4 + z), '#fff'));
+    if (secs.length > 1) for (const s of secs) if (all || s.k !== plan.s.k) view.label(...labelPos(s), s.corner.id, { size: 14, bg: savedPlan(s.k) ? '#4d2b9c' : '#1d2321' });
+    if (all) runs();
     $('legend').innerHTML = `<span><i style="background:#fff;outline:1px solid #58605b"></i>Your line</span>${plan.show ? `<span><i style="background:${COL.best}"></i>Best</span>` : ''}`;
-    arrow(plan.s.start);
+    arrow(all ? 0 : plan.s.start);
+    const small = view.W < 620, side = small ? 104 : 176; miniBox = !all && (secs.length > 1) ? { x: 12, y: view.H - side - 12, w: side, h: side } : null;
+    if (miniBox) view.mini(miniBox, plan.s.start, plan.s.b + 8);
   }
 }
 function arrow(i) { const w = wrap(i), q = wrap(i + 4); view.label(track.x[w], track.y[w], Math.abs(track.x[q] - track.x[w]) > Math.abs(track.y[q] - track.y[w]) !== (view.cam.rot > 1) ? ((view.cam.rot > 1 ? track.y[q] > track.y[w] : track.x[q] > track.x[w]) !== (view.cam.rot > 1) ? 'Start →' : '← Start') : 'Start', { size: 14 }); }
+let miniBox = null;
+const labelPos = s => { const i = wrap(Math.round((s.a + s.b) / 2)), o = -s.corner.dir * (track.width / 2 + 17 / view.cam.z); return [track.x[i] + o * track.nx[i], track.y[i] + o * track.ny[i]]; };
+/** Lengths of the longer runs between corners: the ones that make an exit worth protecting. */
+function runs() {
+  secs.forEach(s => {
+    const n = nextSec(s), end = n ? n.q.a + n.o : track.closed ? s.a + track.N : track.N - 1, m = (end - s.b) * track.ds; if (m < 150 || m * view.cam.z < 60) return;
+    const i = wrap(Math.round((s.b + end) / 2)), o = s.corner.lastDir * (track.width / 2 + 20 / view.cam.z); view.label(track.x[i] + o * track.nx[i], track.y[i] + o * track.ny[i], `${Math.round(m / 10) * 10} m`, { size: 13, bg: 'rgba(251,250,246,.9)', fg: '#1d2321' });
+  });
+}
 function cornerLabels() { if (!track.closed && secs.length < 2) return; for (const s of secs) { const i = wrap(Math.round((s.a + s.b) / 2)), o = -s.corner.dir * (track.width / 2 + 17 / view.cam.z); view.label(track.x[i] + o * track.nx[i], track.y[i] + o * track.ny[i], s.corner.id, { size: 14 }); } }
 function idealAt(t) { // where the best-lap car is after t seconds from the clock start
   const T = ideal.t, t0 = T[run.i0 - run.sp] + t; if (t0 <= T[0]) return null; let lo = 0, hi = T.length - 1; if (t0 >= T[hi]) return null;

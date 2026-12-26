@@ -93,6 +93,17 @@ export function makeView(canvas) {
     if (!ghost) { ctx.fillStyle = '#1d2321'; ctx.beginPath(); ctx.roundRect(-L * 0.24 + bx, -W * 0.38 + by, L * 0.45, W * 0.76, 0.35); ctx.fill(); ctx.fillStyle = color; ctx.fillRect(-L * 0.15 + bx, -W * 0.33 + by, L * 0.23, W * 0.66); if (sim?.brk > 0.05) { ctx.fillStyle = '#ff2a1c'; ctx.fillRect(-L / 2 + bx, -W * 0.42, 0.22, W * 0.24); ctx.fillRect(-L / 2 + bx, W * 0.18, 0.22, W * 0.24); } }
     ctx.globalAlpha = 1;
   };
+  /** Small map of the whole track in a corner of the screen, with one part picked out. */
+  V.mini = (box, i0, i1) => {
+    const xs = track.x, ys = track.y; let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
+    for (let i = 0; i < track.N; i++) { a = Math.min(a, xs[i]); b = Math.max(b, xs[i]); c = Math.min(c, ys[i]); d = Math.max(d, ys[i]); }
+    screen(); ctx.fillStyle = 'rgba(29,35,33,.88)'; ctx.beginPath(); ctx.roundRect(box.x, box.y, box.w, box.h, 10); ctx.fill();
+    const turned = V.cam.rot > 1, w = turned ? d - c : b - a, h = turned ? b - a : d - c, z = Math.min((box.w - 28) / w, (box.h - 28) / h), cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+    const P = i => { const q = track.closed ? ((i % track.N) + track.N) % track.N : Math.max(0, Math.min(track.N - 1, i)), u = xs[q] - (a + b) / 2, v = ys[q] - (c + d) / 2; return turned ? [cx - v * z, cy - u * z] : [cx + u * z, cy - v * z]; };
+    const run = (s, e, col, lw) => { ctx.beginPath(); for (let i = s; i <= e; i += 2) { const [x, y] = P(i); i === s ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } ctx.lineWidth = lw; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = col; ctx.stroke(); };
+    run(0, track.closed ? track.N : track.N - 1, '#8b938c', 3); run(i0, i1, '#fff', 5);
+    const [x0, y0] = P(i0); ctx.beginPath(); ctx.arc(x0, y0, 5, 0, 7); ctx.fillStyle = COL.you; ctx.fill();
+  };
   /** Load on each tyre, drawn at the wheels: size is weight, colour is grip in use. */
   V.weights = (x, y, yaw, car, fz, use, slide) => {
     const c = Math.cos(yaw), s = Math.sin(yaw), k = Math.max(1, 21 / (car.wid * V.cam.z)), unit = Math.max(8, 0.9 * V.cam.z);
