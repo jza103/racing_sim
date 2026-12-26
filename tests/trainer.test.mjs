@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CARS, makeCar, envelope } from '../js/car.js';
+import { getTrack, trackList } from '../js/tracks.js';
+import { solve, evaluate, profile, pathFromOffsets, usable } from '../js/solver.js';
+import { makeSim, autopilot } from '../js/sim.js';
+import * as A from '../js/analysis.js';
+
+const car = makeCar(CARS.roadster), env = envelope(car);
+const setup = id => { const track = getTrack(id), line = solve(track, car, env, { iters: 900 }); return { track, car, env, line, ped: A.idealPedals(track, car, line), secs: A.sections(track, line) }; };
+
+/** Drive a line in the real simulation. digital: keys pressed fully on or off, ramped like the app does. */
+function drive({ track, car }, line, scale, digital = false, assist = 'full') {
+  const S = makeSim(car, track, assist), samples = [], kb = { steer: 0, thr: 0, brk: 0 }; S.place(1, line.n[1], line.v[1], line);
+  let lap = 0, last = 0, off = 0;
+  const go = (k, to, up, dn) => { kb[k] += Math.max(-dn / 60, Math.min(up / 60, to - kb[k])); };
+  while (S.t < 200) {
+    let inp = autopilot(S, line, scale);
+    if (digital) {
+      const key = Math.abs(inp.steer - kb.steer) < 0.07 && Math.abs(inp.steer) > 0.1 ? kb.steer : inp.steer > kb.steer + 0.02 ? 1 : inp.steer < kb.steer - 0.02 ? -1 : 0;
+      go('steer', key, 3.4, 3.4); go('thr', inp.thr > kb.thr ? 1 : 0, 4.5, 8); go('brk', inp.brk > kb.brk + 0.03 ? 1 : 0, 6, 3.6); inp = { ...kb };
+    }
+    for (let q = 0; q < 4; q++) S.step(1 / 240, inp);
+    if (S.loc.i < track.N * 0.2 && last > track.N * 0.8) lap++; last = S.loc.i; if (S.off > 1) off++;
+    samples.push({ s: S.loc.s + lap * track.L, t: S.t, n: S.loc.n, x: S.x, y: S.y, v: Math.hypot(S.vx, S.vy), thr: S.thr, brk: S.brk, steer: S.steer, slipF: S.slipF, slipR: S.slipR, cut: S.cut, off: S.off, lock: +S.lock, spin: +S.spin });
+    if (track.closed ? samples.at(-1).s > track.L + 5 : S.loc.i >= track.N - 2) break;
+  }
+  return { samples, t: S.t, off };
+}
+const report = (w, run, k = 0) => { const sec = w.secs[k]; return A.analyse({ ...w, sec, ch: A.resample(run, w.track, Math.max(2, sec.start), sec.drillEnd) }); };
+
+test('lap-time gradient matches finite differences', () => {
+  const t = getTrack('limerock'), [x, y] = pathFromOffsets(t, t.x.map((_, i) => Math.sin(i / 9) * 2)), o = { closed: true, grad: true, smooth: 60 }, r = profile(x, y, env, o), h = 1e-5;
+  for (const i of [20, 150, 333, 600]) { x[i] += h; const a = profile(x, y, env, o).J; x[i] -= 2 * h; const b = profile(x, y, env, o).J; x[i] += h; assert.ok(Math.abs(r.gx[i] - (a - b) / 2 / h) < 2e-4); }
+});
+test('circuits close and match their published lengths', () => {
+  for (const [id, L] of [['limerock', 2372], ['laguna', 3602]]) { const t = getTrack(id); assert.ok(Math.abs(t.L - L) < 2); assert.ok(Math.hypot(t.x[0] - t.x[t.N - 1], t.y[0] - t.y[t.N - 1]) < 4); }
+});
+test('ideal line beats centreline and hand-made lines, and stays on the road', () => {
+  for (const { id } of trackList()) { const w = setup(id), lim = usable(w.track, car); assert.ok(w.line.T < evaluate(w.track, env, new Float64Array(w.track.N)).T - 0.15, id); assert.ok(w.line.n.every(n => Math.abs(n) <= lim + 1e-6)); }
+});
+test('the theoretical time is close to drivable in the full simulation', () => {
+  for (const id of ['l-hairpin', 'l-next-b', 'laguna']) { const w = setup(id), r = drive(w, w.line, 1); assert.equal(r.off, 0); assert.ok(r.t > w.line.T * 0.985 && r.t < w.line.T * 1.045, `${id} ${r.t} vs ${w.line.T}`); }
+});
+test('on/off keys can hold a line', () => {
+  for (const id of ['l-90', 'l-hairpin', 'limerock']) { const w = setup(id), r = drive(w, w.line, 0.93, true); assert.equal(r.off, 0, id); }
+});
+test('coaching names the real mistake', () => {
+  const w = setup('l-90'), N = w.track.N;
+  assert.ok(report(w, drive(w, w.line, 1)).grade <= 1);
+  assert.equal(report(w, drive(w, evaluate(w.track, env, w.line.n.map((_, i) => w.line.n[Math.min(N - 1, i + 5)])), 0.98)).findings[0].key, 'early');
+  assert.ok(['slow', 'throttle'].includes(report(w, drive(w, w.line, 0.86)).findings[0].key));
+  const mid = report(w, drive(w, evaluate(w.track, env, new Float64Array(N)), 0.98)); assert.ok(mid.lineLoss > mid.driveLoss);
+});
+test('what comes next changes the line through the same corner', () => {
+  const a = setup('l-next-a'), b = setup('l-next-b'), i = a.secs[0].b + 8; // on the way out of the shared first corner
+  assert.ok(Math.abs(a.line.n[i] - b.line.n[i]) > 3);
+});
+test('car changes move the result the expected way', () => {
+  const t = getTrack('l-exit'), T = o => { const c = makeCar({ ...CARS.roadster, ...o }); return solve(t, c, envelope(c), { iters: 900 }).T; };
+  const base = T({ kw: 250 }); assert.ok(T({ kw: 250, drive: 'FWD' }) > base + 0.1); assert.ok(T({ kw: 350 }) < base); assert.ok(T({ kw: 250, mass: 950 }) < base);
+});

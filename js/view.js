@@ -1,0 +1,109 @@
+// Top-down canvas view of the track, car, lines and markers.
+import { tyreCap } from './car.js';
+
+export const COL = { you: '#ff8f2b', best: '#a78bfa', brake: '#ff5b49', plan: '#ffffff' };
+
+export function makeView(canvas) {
+  const ctx = canvas.getContext('2d'), V = { cam: { x: 0, y: 0, z: 5, rot: 0 }, W: 1, H: 1, dpr: 1 };
+  let track = null, paths = null, skids = [];
+  V.resize = () => {
+    const r = canvas.getBoundingClientRect(); V.dpr = Math.min(devicePixelRatio || 1, 2); V.W = r.width; V.H = r.height;
+    canvas.width = Math.round(r.width * V.dpr); canvas.height = Math.round(r.height * V.dpr);
+  };
+  const edge = (P, off, i0 = 0, i1 = track.closed ? track.N : track.N - 1, move = true) => {
+    for (let i = i0; i <= i1; i++) { const j = ((i % track.N) + track.N) % track.N, x = track.x[j] + off * track.nx[j], y = track.y[j] + off * track.ny[j]; i === i0 && move ? P.moveTo(x, y) : P.lineTo(x, y); }
+  };
+  V.setTrack = t => {
+    track = t; skids = []; const h = t.width / 2;
+    paths = { road: new Path2D(), run: new Path2D(), l: new Path2D(), r: new Path2D(), kerb: [] };
+    edge(paths.road, 0); edge(paths.run, 0); edge(paths.l, h - 0.12); edge(paths.r, -h + 0.12);
+    if (t.closed) for (const k of ['road', 'run', 'l', 'r']) paths[k].closePath();
+    // Kerbs: inside of each bend, and the outside where cars run wide.
+    const on = new Int8Array(t.N * 2);
+    for (let i = 0; i < t.N; i++) if (Math.abs(t.k[i]) > 0.0045) {
+      const L = t.k[i] > 0 ? 0 : 1; for (let d = -3; d <= 3; d++) { const j = i + d; if (t.closed || (j >= 0 && j < t.N)) on[((j + t.N) % t.N) * 2 + L] = 1; }
+      if (Math.abs(t.k[(i + 6) % t.N]) < 0.0045) for (let d = 2; d < 14; d++) { const j = i + d; if (t.closed || j < t.N) on[(j % t.N) * 2 + 1 - L] = 1; }
+    }
+    for (const c of [0, 1]) { const P = new Path2D(); for (let i = c; i < t.N - (t.closed ? 0 : 1); i += 2) for (const L of [0, 1]) if (on[i * 2 + L]) edge(P, L ? -h - 0.4 : h + 0.4, i, i + 1); paths.kerb[c] = P; }
+  };
+  V.linePath = (line, i0 = 0, i1 = track.closed ? track.N : track.N - 1, keep = null) => {
+    const P = new Path2D(); let pen = false;
+    if (!track.closed) { i0 = Math.max(0, i0); i1 = Math.min(track.N - 1, i1); }
+    for (let i = i0; i <= i1; i++) { const j = ((i % track.N) + track.N) % track.N; if (keep && !keep(j)) { pen = false; continue; } pen ? P.lineTo(line.x[j], line.y[j]) : P.moveTo(line.x[j], line.y[j]); pen = true; }
+    return P;
+  };
+  V.toScreen = (x, y) => { const { cam } = V, dx = x - cam.x, dy = y - cam.y, c = Math.cos(cam.rot), s = Math.sin(cam.rot); return [V.W / 2 + (cam.ox || 0) + (dx * c - dy * s) * cam.z, V.H / 2 + (cam.oy || 0) - (dx * s + dy * c) * cam.z]; };
+  V.toWorld = (px, py) => { const { cam } = V, u = (px - V.W / 2 - (cam.ox || 0)) / cam.z, v = -(py - V.H / 2 - (cam.oy || 0)) / cam.z, c = Math.cos(cam.rot), s = Math.sin(cam.rot); return [cam.x + u * c + v * s, cam.y - u * s + v * c]; };
+  /** Fit stations i0..i1 into the free part of the canvas. */
+  V.fit = (i0, i1, pad = 40, bottom = 0, top = 0) => {
+    let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
+    for (let i = i0; i <= i1; i++) { const j = track.closed ? ((i % track.N) + track.N) % track.N : Math.max(0, Math.min(track.N - 1, i)); a = Math.min(a, track.x[j]); b = Math.max(b, track.x[j]); c = Math.min(c, track.y[j]); d = Math.max(d, track.y[j]); }
+    const w = b - a + track.width * 2, h = d - c + track.width * 2, W = V.W - pad * 2, H = V.H - bottom - top - pad * 2;
+    const turn = (w > h) !== (W > H) && Math.max(w / h, h / w) > 1.25;
+    const z = turn ? Math.min(W / h, H / w) : Math.min(W / w, H / h);
+    V.cam = { x: (a + b) / 2, y: (c + d) / 2, z: Math.min(z, 14), rot: turn ? Math.PI / 2 : 0, ox: 0, oy: (top - bottom) / 2 };
+  };
+  const world = () => { const { cam, dpr } = V, c = Math.cos(cam.rot) * cam.z * dpr, s = Math.sin(cam.rot) * cam.z * dpr; ctx.setTransform(c, -s, -s, -c, (V.W / 2 + (cam.ox || 0)) * dpr - cam.x * c + cam.y * s, (V.H / 2 + (cam.oy || 0)) * dpr + cam.x * s + cam.y * c); };
+  const px = n => n / V.cam.z; // pixels to metres
+
+  V.base = () => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#b7c2a8'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    world(); ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
+    // Mown stripes give a sense of speed over the grass.
+    const step = 24, R = Math.hypot(V.W, V.H) / V.cam.z / 2 + 40;
+    if (V.cam.z > 2) { ctx.fillStyle = '#afbb9f'; for (let x = Math.floor((V.cam.x - R) / step) * step; x < V.cam.x + R; x += step) if (Math.round(x / step) % 2) ctx.fillRect(x, V.cam.y - R, step, 2 * R); }
+    ctx.lineWidth = track.width + 7; ctx.strokeStyle = '#cbc7b2'; ctx.stroke(paths.run);
+    ctx.lineWidth = Math.max(0.8, px(1.5)); ctx.strokeStyle = '#c5402d'; ctx.stroke(paths.kerb[0]); ctx.strokeStyle = '#f4f2ea'; ctx.stroke(paths.kerb[1]);
+    ctx.lineWidth = track.width; ctx.strokeStyle = '#474c51'; ctx.stroke(paths.road);
+    ctx.lineWidth = Math.max(0.24, px(1)); ctx.strokeStyle = '#eceae0'; ctx.stroke(paths.l); ctx.stroke(paths.r);
+    if (track.closed) { const h = track.width / 2; ctx.lineWidth = 1; ctx.strokeStyle = '#f4f2ea'; ctx.beginPath(); ctx.moveTo(track.x[0] + h * track.nx[0], track.y[0] + h * track.ny[0]); ctx.lineTo(track.x[0] - h * track.nx[0], track.y[0] - h * track.ny[0]); ctx.stroke(); }
+    if (skids.length) { ctx.lineWidth = 0.22; ctx.strokeStyle = 'rgba(20,20,20,.35)'; ctx.beginPath(); for (const s of skids) { ctx.moveTo(s[0], s[1]); ctx.lineTo(s[2], s[3]); } ctx.stroke(); }
+  };
+  V.stroke = (P, color, w, dash) => { world(); ctx.lineCap = dash ? 'butt' : 'round'; ctx.setLineDash(dash ? dash.map(px) : []); ctx.lineWidth = Math.max(px(w), 0.18); ctx.strokeStyle = color; ctx.stroke(P); ctx.setLineDash([]); };
+  V.trail = (S, i0, color, w) => { world(); ctx.beginPath(); for (let i = i0; i < S.length; i++) i === i0 ? ctx.moveTo(S[i].x, S[i].y) : ctx.lineTo(S[i].x, S[i].y); ctx.lineWidth = px(w); ctx.lineCap = 'round'; ctx.strokeStyle = color; ctx.stroke(); };
+  V.skid = (ax, ay, bx, by) => { skids.push([ax, ay, bx, by]); if (skids.length > 900) skids.splice(0, 200); };
+  V.clearSkids = () => { skids = []; };
+
+  const screen = () => ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+  V.label = (x, y, text, { bg = '#1d2321', fg = '#fff', dx = 0, dy = 0, size = 13 } = {}) => {
+    const [sx, sy] = V.toScreen(x, y); screen(); ctx.font = `600 ${size}px BarlowSC, sans-serif`; const w = ctx.measureText(text).width + 12;
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(sx + dx - w / 2, sy + dy - size * 0.78, w, size * 1.56, 4); ctx.fill();
+    ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, sx + dx, sy + dy + 0.5);
+  };
+  V.dot = (x, y, r, fill, text, ring = '#1d2321') => {
+    const [sx, sy] = V.toScreen(x, y); screen(); ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = ring; ctx.stroke();
+    if (text) { ctx.fillStyle = '#1d2321'; ctx.font = `700 ${Math.round(r * 1.35)}px BarlowSC, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, sx, sy + 0.5); }
+  };
+  V.cone = (i, n, color) => { const j = ((i % track.N) + track.N) % track.N; V.dot(track.x[j] + n * track.nx[j], track.y[j] + n * track.ny[j], Math.max(5, 0.8 * V.cam.z), color); };
+  V.board = (i, side, text) => {
+    const j = ((i % track.N) + track.N) % track.N, h = track.width / 2, a = side * (h + 0.6), b = side * (h + 4.2);
+    world(); ctx.lineWidth = 0.7; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.moveTo(track.x[j] + a * track.nx[j], track.y[j] + a * track.ny[j]); ctx.lineTo(track.x[j] + b * track.nx[j], track.y[j] + b * track.ny[j]); ctx.stroke();
+    const c = side * (h + 7); V.label(track.x[j] + c * track.nx[j], track.y[j] + c * track.ny[j], text, { bg: '#fff', fg: '#1d2321' });
+  };
+  V.car = (x, y, yaw, car, { color = COL.you, ghost = false, sim = null } = {}) => {
+    world(); ctx.translate(x, y); ctx.rotate(yaw); const s = Math.max(1, 13 / (car.len * V.cam.z)); ctx.scale(s, s);
+    const L = car.len, W = car.wid; ctx.globalAlpha = ghost ? 0.62 : 1;
+    if (!ghost) for (let i = 0; i < 4; i++) {
+      ctx.save(); ctx.translate(i < 2 ? car.a : -car.b, (i % 2 ? -1 : 1) * W * 0.47); if (sim && i < 2) ctx.rotate(sim.delta);
+      ctx.fillStyle = '#15181a'; ctx.fillRect(-0.36, -0.15, 0.72, 0.3); ctx.restore();
+    }
+    // The body shifts a little with weight transfer.
+    const bx = sim ? -sim.ax * 0.011 : 0, by = sim ? -sim.ay * 0.011 : 0;
+    ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(-L / 2 + bx, -W / 2 + by + 0.08, L, W - 0.16, [0.4, 0.75, 0.75, 0.4]); ctx.fill();
+    if (!ghost) { ctx.fillStyle = '#1d2321'; ctx.beginPath(); ctx.roundRect(-L * 0.24 + bx, -W * 0.38 + by, L * 0.45, W * 0.76, 0.35); ctx.fill(); ctx.fillStyle = color; ctx.fillRect(-L * 0.15 + bx, -W * 0.33 + by, L * 0.23, W * 0.66); if (sim?.brk > 0.05) { ctx.fillStyle = '#ff2a1c'; ctx.fillRect(-L / 2 + bx, -W * 0.42, 0.22, W * 0.24); ctx.fillRect(-L / 2 + bx, W * 0.18, 0.22, W * 0.24); } }
+    ctx.globalAlpha = 1;
+  };
+  return V;
+}
+
+/** Four tyres: circle size is load, fill is how much of the grip is in use. */
+export function drawTyres(cv, S) {
+  const c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height);
+  c.strokeStyle = '#717b76'; c.lineWidth = 4; c.beginPath(); c.roundRect(64, 34, 48, 140, 18); c.stroke();
+  for (let i = 0; i < 4; i++) {
+    const x = i % 2 ? 134 : 42, y = i < 2 ? 52 : 156, r = 8 + 25 * Math.sqrt(Math.max(0, S.fz[i]) / (S.car.fz0 * 1.6)), u = S.use[i];
+    const slide = (i < 2 ? S.slipF : S.slipR) > 1.15;
+    c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = '#56605b'; c.fill();
+    c.beginPath(); c.arc(x, y, r * Math.min(1, Math.sqrt(u)), 0, 7); c.fillStyle = slide ? '#ff6a57' : u > 0.9 ? '#f3c64b' : '#d8ddd8'; c.fill();
+  }
+}

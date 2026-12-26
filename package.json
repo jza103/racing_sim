@@ -1,0 +1,10 @@
+{
+  "name": "racing-line-trainer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "precompute": "node tools/precompute.mjs",
+    "test": "node --test tests/trainer.test.mjs",
+    "serve": "python3 -m http.server 8080"
+  }
+}
