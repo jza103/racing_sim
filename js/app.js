@@ -284,7 +284,7 @@ function settings() {
   $('settings').innerHTML = `<h3>Driving help</h3>${seg('assist', Object.entries(ASSISTS).map(([k, a]) => [k, a.label]))}<p>Full help keeps the car stable and stops the pedals overpowering the tyres. With no help you can lock wheels and spin.</p>
     <h3>Line on the road</h3>${seg('guide', [[2, 'Full line'], [1, 'Markers'], [0, 'None']])}<p>Red parts of the line are braking. Try markers once you know the corner.</p>
     <h3>Best-lap car</h3>${seg('ghost', [[true, 'Show'], [false, 'Hide']])}
-    <h3>View</h3>${seg('camera', [['heading', 'Turns with car'], ['fixed', 'Fixed']])}
+    <h3>View</h3>${seg('camera', [['heading', 'Turns with the road'], ['fixed', 'Never turns']])}<p>Either way, steering and pedals do not move the view.</p>
     <h3>Units</h3>${seg('metric', [[false, 'mph'], [true, 'km/h']])}
     <h3>Controller</h3><p id="padname">${input.pad ? 'Connected: ' + esc(input.pad.replace(/\(.*/, '')) + (map ? ' (custom set-up)' : '') : 'Plug one in and press any button.'}</p>
     <div class="keys"><b>Left stick</b><span>Steer</span><b>Right trigger</b><span>Throttle</span><b>Left trigger</b><span>Brake</span><b>A or Start</b><span>Restart</span><b>D-pad, bumpers</b><span>Previous or next corner</span><b>Y / X / Back</b><span>Line / best-lap car / view</span></div>
@@ -348,19 +348,42 @@ function wire() {
   });
   const up = () => { if (plan?.drag >= 0) { plan.drag = -1; store.set(`plan.${track.id}.${G.secIdx}`, plan.handles); planPanel(); } };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  new ResizeObserver(() => { view.resize(); if (!secs) return; if (G.mode === 'plan') framePlan(); else if (G.mode === 'compare') frameCompare(); else if (G.mode === 'learn') frameLap(); else if (G.state === 'done') { report ? frameReport() : frameLap(); redraw?.(); } }).observe($('stage'));
+  new ResizeObserver(() => { view.resize(); if (!secs) return; camSnap = true; if (G.mode === 'plan') framePlan(); else if (G.mode === 'compare') frameCompare(); else if (G.mode === 'learn') frameLap(); else if (G.state === 'done') { report ? frameReport() : frameLap(); redraw?.(); } }).observe($('stage'));
 }
 const hxy = h => { const w = wrap(h.i); return [track.x[w] + h.n * track.nx[w], track.y[w] + h.n * track.ny[w]]; };
 
 // ---------- Frame
 let camSnap = true, lastT = 0, zoom = 6;
+// The camera follows the road, not the car. Steering and pedals move the car
+// across the screen; the view itself only turns when the track does.
+let rail = null, camN = 0;
+function buildRail() {
+  const N = track.N, r = Math.round(24 / track.ds), x = new Float64Array(N), y = new Float64Array(N), h = new Float64Array(N), head = i => (track.closed ? track.th[wrap(i)] + Math.floor(i / N) * Math.sign(track.th[N - 1]) * 2 * Math.PI : track.th[wrap(i)]);
+  for (let i = 0; i < N; i++) {
+    let X = 0, Y = 0, H = 0, W = 0, Wp = 0;
+    for (let j = -r; j <= r; j++) {
+      const g = Math.exp(-3 * (j / r) ** 2), q = wrap(i + j); H += g * head(i + j + 4); W += g; // turn slightly before the road does
+      if (track.closed || (i >= r && i < N - r)) { const e = Math.exp(-14 * (j / r) ** 2); X += e * track.x[q]; Y += e * track.y[q]; Wp += e; }
+    }
+    x[i] = Wp ? X / Wp : track.x[i]; y[i] = Wp ? Y / Wp : track.y[i]; h[i] = H / W;
+  }
+  rail = { track, x, y, h };
+}
 function driveCam(dt) {
-  const v = Math.hypot(sim.vx, sim.vy), small = Math.min(view.W, view.H) < 520, head = set.camera === 'heading';
-  // Look up the road: the car sits low and the view reaches further with speed.
-  const span = (small ? 66 : 70) + v * 1.5, z = (head ? view.H : Math.min(view.W, view.H)) / span;
-  const rot = head ? Math.PI / 2 - Math.atan2(Math.sin(sim.yaw), Math.cos(sim.yaw)) : 0, k = camSnap ? 1 : 1 - Math.exp(-dt * 5), kz = camSnap ? 1 : 1 - Math.exp(-dt * 1.4);
-  zoom += (z - zoom) * kz; let d = rot - view.cam.rot; d = Math.atan2(Math.sin(d), Math.cos(d));
-  const lead = head ? 0 : v * 0.75, tx = sim.x + Math.cos(sim.yaw) * lead, ty = sim.y + Math.sin(sim.yaw) * lead, kp = head || camSnap ? 1 : 1 - Math.exp(-dt * 6);
+  if (rail?.track !== track) { buildRail(); camSnap = true; }
+  const small = Math.min(view.W, view.H) < 520, head = set.camera === 'heading';
+  if (camSnap) { // one zoom for the whole run, wide enough for its fastest braking zone
+    let top = 0; for (let i = run.sp; i <= run.i1; i++) top = Math.max(top, line.v[wrap(i)]);
+    zoom = (head ? view.H : Math.min(view.W, view.H)) / ((small ? 58 : 62) + top * 1.2);
+  }
+  const f = Math.max(0, track.closed ? (sim.loc.s / track.ds + track.N) % track.N : Math.min(track.N - 1, sim.loc.s / track.ds)), i = Math.floor(f), j = wrap(i + 1), u = f - i;
+  const mix = a => a[i] + (a[j] - a[i]) * u, turn = Math.atan2(Math.sin(rail.h[j] - rail.h[i]), Math.cos(rail.h[j] - rail.h[i])), h = rail.h[i] + turn * u;
+  // Only slide sideways if the car is well off the road, so it stays in view.
+  const room = track.width / 2 + 3, over = Math.sign(sim.loc.n) * Math.max(0, Math.abs(sim.loc.n) - room);
+  camN = camSnap ? over : camN + (over - camN) * (1 - Math.exp(-dt * 3));
+  const lead = head ? 0 : 24, tx = mix(rail.x) - Math.sin(h) * camN + Math.cos(h) * lead, ty = mix(rail.y) + Math.cos(h) * camN + Math.sin(h) * lead;
+  const rot = head ? Math.PI / 2 - h : 0, d = Math.atan2(Math.sin(rot - view.cam.rot), Math.cos(rot - view.cam.rot));
+  const k = camSnap ? 1 : 1 - Math.exp(-dt * 6), kp = camSnap ? 1 : 1 - Math.exp(-dt * 14);
   view.cam = { x: view.cam.x + (tx - view.cam.x) * kp, y: view.cam.y + (ty - view.cam.y) * kp, z: zoom, rot: view.cam.rot + d * k, ox: 0, oy: head ? view.H * (small ? 0.16 : 0.27) : 0 };
   camSnap = false;
 }
@@ -448,4 +471,4 @@ wire(); view.resize(); $('spdu').textContent = A.spdUnit();
 const last = store.get('last', null); if (last && trackList().some(t => t.id === last.trackId)) { G.trackId = last.trackId; G.carId = last.carId === 'custom' && !customSpec ? 'roadster' : last.carId; G.secIdx = getTrack(G.trackId).corners.length > 1 ? -1 : 0; }
 try { presets = await (await fetch(new URL('../data/ideal.json', import.meta.url))).json(); } catch { presets = {}; }
 await load(); requestAnimationFrame(frame);
-if (new URLSearchParams(location.search).has('debug')) window.__t = { G, get sim() { return sim; }, get run() { return run; }, get line() { return line; }, get report() { return report; }, get lap() { return lapReport; }, get secs() { return secs; }, get track() { return track; }, get plan() { return plan; }, autopilot, view, physics, get cmp() { return cmp; }, input };
+if (new URLSearchParams(location.search).has('debug')) window.__t = { G, get sim() { return sim; }, get run() { return run; }, get line() { return line; }, get report() { return report; }, get lap() { return lapReport; }, get secs() { return secs; }, get track() { return track; }, get plan() { return plan; }, autopilot, view, physics, driveCam, get cmp() { return cmp; }, input };

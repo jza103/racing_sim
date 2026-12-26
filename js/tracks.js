@@ -170,6 +170,8 @@ export function locate(t, px, py, hint = -1) {
   if (hint < 0) for (let i = 0; i < t.N; i++) test(i);
   else for (let j = -12; j <= 25; j++) { const i = hint + j; if (t.closed) test((i + t.N) % t.N); else if (i >= 0 && i < t.N) test(i); }
   const dx = px - t.x[bi], dy = py - t.y[bi];
-  const along = dx * Math.cos(t.th[bi]) + dy * Math.sin(t.th[bi]);
-  return { i: bi, s: bi * t.ds + along, n: dx * t.nx[bi] + dy * t.ny[bi], h: t.th[bi] + t.k[bi] * along };
+  const n = dx * t.nx[bi] + dy * t.ny[bi];
+  // Off-centre in a bend, a metre driven is not a metre of centreline.
+  const along = (dx * Math.cos(t.th[bi]) + dy * Math.sin(t.th[bi])) / Math.max(0.4, 1 - n * t.k[bi]);
+  return { i: bi, s: bi * t.ds + along, n, h: t.th[bi] + t.k[bi] * along };
 }
