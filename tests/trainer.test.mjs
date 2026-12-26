@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CARS, makeCar, envelope } from '../js/car.js';
+import { CARS, makeCar, envelope, NW } from '../js/car.js';
 import { getTrack, trackList } from '../js/tracks.js';
 import { solve, evaluate, profile, pathFromOffsets, usable } from '../js/solver.js';
 import { makeSim, autopilot } from '../js/sim.js';
@@ -51,6 +51,14 @@ test('coaching names the real mistake', () => {
   assert.equal(report(w, drive(w, evaluate(w.track, env, w.line.n.map((_, i) => w.line.n[Math.min(N - 1, i + 5)])), 0.98)).findings[0].key, 'early');
   assert.ok(['slow', 'throttle'].includes(report(w, drive(w, w.line, 0.86)).findings[0].key));
   const mid = report(w, drive(w, evaluate(w.track, env, new Float64Array(N)), 0.98)); assert.ok(mid.lineLoss > mid.driveLoss);
+});
+test('trail braking is worth time, and coaching notices when it is missing', () => {
+  const hatch = makeCar(CARS.hatch), henv = envelope(hatch), track = getTrack('l-trail'), line = solve(track, hatch, henv, { iters: 900 });
+  const w = { track, car: hatch, env: henv, line, ped: A.idealPedals(track, hatch, line), secs: A.sections(track, line) }; // same car, but a driver who only brakes in a straight line
+  const straight = { ...henv, dec: henv.dec.map((d, i) => { const u = 1 - ((i % NW) / (NW - 1)) ** 2; return u > 0.25 ? Math.min(d, 0.3) : d; }) };
+  const none = evaluate(w.track, straight, w.line.n); assert.ok(none.T > w.line.T + 0.4);
+  const r = report(w, drive(w, none, 0.99)), g = report(w, drive(w, w.line, 0.99));
+  assert.equal(r.findings[0].key, 'trail'); assert.ok(g.good.includes('Trail braking')); assert.ok(r.total > g.total + 0.3);
 });
 test('what comes next changes the line through the same corner', () => {
   const a = setup('l-next-a'), b = setup('l-next-b'), i = a.secs[0].b + 8; // on the way out of the shared first corner

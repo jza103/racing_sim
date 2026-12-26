@@ -14,6 +14,7 @@ export const TYPES = {
   tightening: { label: 'Tightening', apex: 'Later', rule: 'Stay wide and wait longer than feels natural before you go for the apex.', why: 'The tightest part is at the end. Apex early and you run out of road exactly when you need it.' },
   opening: { label: 'Opening', apex: 'Early', rule: 'Get the turning done early, then let the car run out as the road opens up.', why: 'The tightest part is at the start, so an earlier apex lets you use the wide part for acceleration.' },
   setup: { label: 'Set-up corner', apex: 'Depends on next', rule: 'Give up this exit. Finish on the side the next corner needs.', why: 'Running wide here leaves you on the wrong side of the road for the corner that matters more.' },
+  trail: { label: 'Long entry', apex: 'Late', rule: 'Brake hard in a straight line, then trade brake for steering: as the wheel goes on, the brake comes off.', why: 'Brake weight on the nose gives the front tyres more grip to turn with. It also lets you brake later, because the slowing carries on into the corner.' },
   kink: { label: 'Kink', apex: 'Mid', rule: 'Join it up with what follows. The straighter you make it, the better placed you are.', why: 'It barely slows the car, but it decides where you are on the road at the next braking point.' },
 };
 
@@ -23,6 +24,8 @@ const DEFS = [
     parts: [s(190), c('90', 'The ninety', 'exit', arc(32, 90)), s(230)] },
   { id: 'l-hairpin', group: 'Lessons', name: 'Hairpin', width: 11, v0: 48, lesson: 'Brake straight, turn late, point it at the exit.',
     parts: [s(210), c('HP', 'Hairpin', 'hairpin', arc(17, -180)), s(280)] },
+  { id: 'l-trail', group: 'Lessons', name: 'Trail braking', width: 11, v0: 48, lesson: 'Keep some brake on as you turn in, and let it fade as the steering goes on.',
+    parts: [s(210), c('TB', 'Trail braking', 'trail', arc(62, 40), arc(26, 75)), s(280)] },
   { id: 'l-sweeper', group: 'Lessons', name: 'Fast sweeper', width: 11, v0: 50, lesson: 'Carry speed with one input. Little or no trail braking.',
     parts: [s(200), c('SW', 'Sweeper', 'sweeper', arc(120, 75)), s(230)] },
   { id: 'l-exit', group: 'Lessons', name: 'Onto a long straight', width: 11, v0: 44, lesson: 'Slow in, fast out: the straight afterwards is where the time is.',

@@ -47,8 +47,8 @@ async function load() {
   view.setTrack(track); lapReport = null; report = null;
   if (G.secIdx >= secs.length) G.secIdx = 0;
   if (G.secIdx < 0 && secs.length === 1) G.secIdx = 0;
-  // Only show the brake zones in red where the ideal lap really brakes.
-  guidePaths = { all: view.linePath(line), brake: view.linePath(line, 0, track.closed ? track.N : track.N - 1, i => ped.brk[i] > 0.1) };
+  // Red where the ideal lap brakes: solid for full pressure, fading as it eases off.
+  guidePaths = { all: view.linePath(line), brake: [0.1, 0.25, 0.42, 0.58].map((lo, q, a) => view.linePath(line, 0, track.closed ? track.N : track.N - 1, i => ped.brk[i] > lo || (q === 0 && ped.brk[wrap(i - 1)] > lo))) };
   fillSelects(); chips(); setMode(G.mode);
 }
 
@@ -141,7 +141,8 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const btn = (a, t, alt) => `<button data-a="${a}" class="${alt ? 'alt' : ''}">${t}</button>`;
 function briefing(s, open = true) {
   const T = TYPES[s.corner.type], nx = A.whatsNext(track, s), b = A.features(track, A.idealChannels(track, car, line, ped, s.start, s.drillEnd), s, usable(track, car));
-  const stop = b.brakeS != null ? `Brake about ${Math.max(5, Math.round((b.turnS - b.brakeS) / 5) * 5)} m before you turn in. ` : 'No real braking needed. ';
+  const trail = b.brakeS != null ? b.brakeEndS - b.turnS : 0;
+  const stop = b.brakeS != null ? `Brake about ${Math.max(5, Math.round((b.turnS - b.brakeS) / 5) * 5)} m before you turn in${trail > 6 ? `, then ease it off over the first ${Math.round(trail)} m of the corner` : ', and be nearly off it as you turn'}. ` : 'No real braking needed. ';
   return `${open ? `<span class="tag">${T.label}</span><span class="tag">Apex: ${T.apex.toLowerCase()}</span>` : ''}<p>${T.rule}</p><p class="sub">${T.why}</p>
     <h3>What comes next</h3><p>${esc(nx.text)}</p><h3>Targets in this car</h3><p>${stop}Slowest point about ${A.spd(b.vmin)} ${A.spdUnit()}, and ${A.spd(b.vexit)} ${A.spdUnit()} just after the corner.</p>`;
 }
@@ -282,7 +283,7 @@ function settings() {
   const seg = (k, o) => `<div class="seg">${o.map(([v, t]) => `<button data-set="${k}" data-v="${v}" aria-pressed="${String(set[k]) === String(v)}">${t}</button>`).join('')}</div>`;
   const map = input.pad && store.get('pads', {})[input.pad];
   $('settings').innerHTML = `<h3>Driving help</h3>${seg('assist', Object.entries(ASSISTS).map(([k, a]) => [k, a.label]))}<p>Full help keeps the car stable and stops the pedals overpowering the tyres. With no help you can lock wheels and spin.</p>
-    <h3>Line on the road</h3>${seg('guide', [[2, 'Full line'], [1, 'Markers'], [0, 'None']])}<p>Red parts of the line are braking. Try markers once you know the corner.</p>
+    <h3>Line on the road</h3>${seg('guide', [[2, 'Full line'], [1, 'Markers'], [0, 'None']])}<p>Red is braking, and it fades where you should ease off. Try markers once you know the corner.</p>
     <h3>Best-lap car</h3>${seg('ghost', [[true, 'Show'], [false, 'Hide']])}
     <h3>View</h3>${seg('camera', [['heading', 'Turns with the road'], ['fixed', 'Never turns']])}<p>Either way, steering and pedals do not move the view.</p>
     <h3>Units</h3>${seg('metric', [[false, 'mph'], [true, 'km/h']])}
@@ -432,7 +433,7 @@ function drawDrive() {
   view.base();
   const pg = planGuide && planGuide.track === track.id && planGuide.sec === G.secIdx;
   if (pg) view.stroke(planGuide.path, COL.plan, 2.5, [10, 8]);
-  else if (set.guide === 2) { view.stroke(guidePaths.all, COL.best, 2.5); view.stroke(guidePaths.brake, COL.brake, 2.5); }
+  else if (set.guide === 2) { view.stroke(guidePaths.all, COL.best, 2.5); for (const b of guidePaths.brake) view.stroke(b, 'rgba(255,80,60,.42)', 3); }
   markers(); view.trail(run.samples, 0, COL.you, 1.5);
   if (set.ghost && G.state === 'run') { const c = clock(), g = c != null && idealAt(c); if (g) view.car(g.x, g.y, g.yaw, car, { color: COL.best, ghost: true }); }
   view.car(sim.x, sim.y, sim.yaw, car, { sim });

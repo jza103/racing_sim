@@ -159,17 +159,20 @@ export function analyse({ track, car, env, line, ped, sec, ch, plan = false }) {
   const exitDiff = you.exitGap - best.exitGap;
   if (exitDiff > 1.3) add('exitw', exit * 0.75, 'Road left over on exit', `You stayed ${exitDiff.toFixed(1)} m further from the outside edge than the best line on the way out.`, 'Unwind the steering earlier and let the car drift out as you add power. If it will not go there, you can carry more speed.', 2);
   if (exitDiff < -1.6 && sec.next && whatsNext(track, sec).linked) add('place', exit + 0.03, 'Out of place for the next corner', `You ran ${m(exitDiff)} wider than the best line, which puts you on the wrong side for ${sec.next.id}.`, `Hold a tighter exit here. Losing a little now is worth it for ${sec.next.id}.`, 2);
+  // How far into the corner the brake is still on (negative: released before turning).
+  const trailOf = f => (f.brakeEndS == null ? null : f.brakeEndS - f.turnS), trB = trailOf(best), trY = trailOf(you);
+  const noTrail = !plan && trB > 6 && trY != null && trY < trB * 0.35 && trY < trB - 7;
   if (!plan) {
     const hasB = best.brakeS != null;
     if (hasB && you.brakeS != null) {
       const dB = you.brakeS - best.brakeS;
-      if (dB < -9) add('bearly', inn * 1.1, 'Braked early', `You were on the brake ${m(dB)} before the best point.`, `Move your marker about 5 m later and keep everything else the same.`, 1);
+      // Doing all the braking in a straight line forces an early brake point, so name the cause first.
+      if (dB < -9) add('bearly', inn * (noTrail ? 0.7 : 1.1), 'Braked early', `You were on the brake ${m(dB)} before the best point.`, noTrail ? 'Braking into the corner is what lets you brake later. Fix the release first, then move your marker.' : 'Move your marker about 5 m later and keep everything else the same.', 1);
       if (dB > 5 && (mid + exit > inn)) add('blate', (mid + exit) * 0.9, 'Braked too late', `You braked ${m(dB)} after the best point. The time you won there cost more later in the corner.`, 'Go back one car length. A clean exit is worth more than a late brake.', 1);
       if (you.peak < best.peak * 0.72) add('soft', inn * 0.95, 'Soft on the brake', `Your peak was ${pc(you.peak)}, and this stop needs about ${pc(best.peak)}.`, 'Squeeze to full pressure quickly while the car is straight, then ease off as you slow.', 1);
-      const trail = best.brakeEndS - best.turnS, yt = you.brakeEndS - you.turnS;
-      if (trail > 6 && yt < trail - 9 && you.brakeEndS < best.brakeEndS - 8) add('trail', (mid + inn) * 0.8, 'Let go of the brake too soon', `You were off the brake ${yt < 0 ? m(yt) + ' before turning' : 'just after turning in'}. The best lap still has some brake on for ${m(trail)} into the corner.`, 'Trade brake for steering: as one goes up, the other comes down. Keep weight on the front to help it turn.', 3);
+      if (noTrail) add('trail', (mid + inn) * 1.15, 'No trail braking', `You were off the brake ${trY < 0 ? m(trY) + ' before turning in' : m(trY) + ' after turning in'}. The best lap still has some brake on for ${m(trB)} into the corner.`, 'Trade brake for steering: as one goes up, the other comes down. Keep weight on the front to help it turn.', 3);
     } else if (!hasB && you.brakeS != null && you.peak > 0.15) add('nobrake', inn + mid, 'This one needs no brakes', 'The best lap stays on or near the throttle all the way in.', 'Try a small lift instead. Then try none.', 1);
-    if (you.coast - best.coast > 0.25) add('coast', Math.min(you.coast - best.coast, any) * 0.6, 'Coasting', `${you.coast.toFixed(1)} s with neither pedal pressed.`, 'You should be braking or on the throttle. Brake later, or pick the throttle up sooner.', 12);
+    if (you.coast - best.coast > 0.25) add('coast', Math.min(you.coast - best.coast, any) * (noTrail ? 0.4 : 0.6), 'Coasting', `${you.coast.toFixed(1)} s with neither pedal pressed.`, 'You should be braking or on the throttle. Brake later, or pick the throttle up sooner.', 12);
     if (you.vmin < best.vmin - 1.3) add('slow', (mid + inn * 0.4 + (you.fullS - best.fullS > 12 ? 0 : exit * 0.6)) * 0.85, 'Slowed down too much', `Your slowest speed was ${spd(you.vmin)} ${spdUnit()}. This line allows about ${spd(best.vmin)}.`, 'Ease off the brake a little sooner and trust the grip.', 3);
     if (you.vmin > best.vmin + 1.3 && exit > 0.04) add('fast', exit * 0.95, 'Too much speed in the middle', `You were ${spd(you.vmin) - spd(best.vmin)} ${spdUnit()} faster than ideal at the slowest point, and paid for it on the way out.`, 'Slow in, fast out. Give up a little here to be on the power earlier.', 12);
     const dF = you.fullS - best.fullS, dO = you.thrS - best.thrS;
@@ -200,6 +203,7 @@ export function analyse({ track, car, env, line, ped, sec, ch, plan = false }) {
 
   const good = [];
   if (!plan && best.brakeS != null && you.brakeS != null && Math.abs(you.brakeS - best.brakeS) <= 6) good.push('Braking point');
+  if (!plan && trB > 6 && trY != null && trY >= trB * 0.6 && trY <= trB + 15) good.push('Trail braking');
   if (Math.abs(dA) <= 6 && you.apexGap - best.apexGap < 0.7) good.push('Apex');
   if (Math.abs(you.vmin - best.vmin) <= 1) good.push('Minimum speed');
   if (!plan && you.fullS - best.fullS <= 8) good.push('Full throttle');
@@ -215,10 +219,12 @@ export const GRADES = ['On the limit', 'Strong', 'Getting there', 'Time to find'
 export function table(r) {
   const { you: y, best: b } = r, at = (a, c, unit = 'm') => { const d = Math.round(a - c); return Math.abs(d) < 1 ? 'spot on' : `${Math.abs(d)} ${unit} ${d < 0 ? 'early' : 'late'}`; };
   const S = v => `${spd(v)}`, diff = (a, c) => { const d = spd(a) - spd(c); return d === 0 ? 'same' : `${d > 0 ? '+' : '−'}${Math.abs(d)}`; };
+  const trail = f => (f.brakeEndS == null ? 'none' : `${Math.max(0, Math.round(f.brakeEndS - f.turnS))} m`);
   const gap = v => `${Math.max(0, v).toFixed(1)} m`;
   return [
     ['Brake point', y.brakeS == null ? 'none' : '', b.brakeS == null ? 'none' : '', y.brakeS != null && b.brakeS != null ? at(y.brakeS, b.brakeS) : '–'],
     ['Peak brake', pc(y.peak), pc(b.peak), ''],
+    ['Brake still on after turn-in', trail(y), trail(b), ''],
     ['Turn-in', '', '', at(y.turnS, b.turnS)],
     ['Apex', '', '', at(y.apexS, b.apexS)],
     ['Gap to inside at apex', gap(y.apexGap), gap(b.apexGap), ''],
