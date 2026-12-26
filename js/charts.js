@@ -1,5 +1,5 @@
 // Stacked traces against distance: speed, time lost, brake, throttle.
-import { spd, spdUnit } from './analysis.js?v=a6ea16a3';
+import { spd, spdUnit } from './analysis.js?v=7f4a54f8';
 const INK = '#1d2321', INK2 = '#58605b', GRID = '#dfe1d8', YOU = '#d9620a', BEST = '#7447d1';
 
 export function traces(box, r, track, onHover) {

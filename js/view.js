@@ -1,5 +1,5 @@
 // Top-down canvas view of the track, car, lines and markers.
-import { LIMIT, PAST } from './sim.js?v=a6ea16a3';
+import { LIMIT, PAST } from './sim.js?v=7f4a54f8';
 
 export const COL = { you: '#ff8f2b', best: '#a78bfa', brake: '#ff5b49', plan: '#ffffff' };
 
@@ -151,6 +151,6 @@ export function drawTyres(cv, S) {
     const x = i % 2 ? 134 : 42, y = i < 2 ? 52 : 156, r = 8 + 25 * Math.sqrt(Math.max(0, S.fz[i]) / (S.car.fz0 * 1.6)), u = S.use ? S.use[i] : 1;
     const slide = S.ask && S.ask[i < 2 ? 0 : 1] > PAST;
     c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = '#56605b'; c.fill();
-    c.beginPath(); c.arc(x, y, r * Math.min(1, Math.sqrt(u)), 0, 7); c.fillStyle = !S.use ? '#a78bfa' : slide ? '#ff6a57' : u > LIMIT ? '#f3c64b' : '#d8ddd8'; c.fill();
+    c.beginPath(); c.arc(x, y, r * Math.min(1, Math.sqrt(u)), 0, 7); c.fillStyle = !S.use ? S.color || '#a78bfa' : slide ? '#ff6a57' : u > LIMIT ? '#f3c64b' : '#d8ddd8'; c.fill();
   }
 }

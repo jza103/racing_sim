@@ -11,7 +11,7 @@ export function makeInput(stage, { onAction, getMap, saveMap }) {
     if (KEYS[e.code]) { if (I.drives()) { down[KEYS[e.code]] = 1; e.preventDefault(); } return; }
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'Space' && e.target.tagName === 'BUTTON' && e.target.id !== 'reset') return;
-    const a = { KeyR: 'reset', Space: 'reset', KeyL: 'guide', KeyG: 'ghost', KeyV: 'camera', KeyN: 'next', KeyB: 'prev', Escape: 'menu', KeyF: 'full', Equal: 'in', NumpadAdd: 'in', Minus: 'out', NumpadSubtract: 'out' }[e.code];
+    const a = { KeyR: 'reset', Space: 'reset', KeyL: 'guide', KeyG: 'ghost', KeyV: 'camera', KeyN: 'next', KeyB: 'prev', Escape: 'menu', KeyH: 'watch', KeyF: 'full', Equal: 'in', NumpadAdd: 'in', Minus: 'out', NumpadSubtract: 'out' }[e.code];
     if (a) { onAction(a); e.preventDefault(); }
   });
   addEventListener('keyup', e => { if (KEYS[e.code]) down[KEYS[e.code]] = 0; });
@@ -34,9 +34,33 @@ export function makeInput(stage, { onAction, getMap, saveMap }) {
   };
   const bar = (n, v) => { n.querySelector('u').style.transform = `scaleY(${v})`; };
   drag(el('tsteer'), (e, x0) => { touch.steer = clamp((x0 - e.clientX) / 62, -1, 1); el('tsteer').querySelector('u').style.transform = `translateX(${-touch.steer * 62}px)`; }, () => { touch.steer = 0; el('tsteer').querySelector('u').style.transform = ''; });
-  for (const [id, k] of [['tbrk', 'brk'], ['tgas', 'thr']]) {
-    const n = el(id);
-    drag(n, e => { const r = n.getBoundingClientRect(); touch[k] = clamp(0.35 + (r.bottom - e.clientY) / r.height * 0.95, 0, 1); bar(n, touch[k]); }, () => { touch[k] = 0; bar(n, 0); });
+  // Pedals. 'hold': press anywhere and the pedal goes down by itself, let go and it
+  // eases off. 'auto': the same, with the throttle worked for you. 'slide': height sets
+  // the pedal. 'size': how much finger is on the glass sets it.
+  // One thumb can roll from one pedal to the other without lifting.
+  const area = el('touch'), onPads = new Map(); let contact = 0;
+  I.pedals = 'hold'; I.waiting = () => false;
+  const pedalAt = x => { if (I.pedals === 'auto') return 'brk'; const r = el('tgas').getBoundingClientRect(), q = el('tbrk').getBoundingClientRect(); return x > (q.right + r.left) / 2 ? 'thr' : 'brk'; };
+  const height = (e, k) => { const r = el(k === 'brk' ? 'tbrk' : 'tgas').getBoundingClientRect(); return clamp(0.35 + (r.bottom - e.clientY) / r.height * 0.95, 0, 1); };
+  for (const id of ['tbrk', 'tgas']) {
+    const n = el(id), set = e => { const k = I.pedals === 'slide' ? (id === 'tbrk' ? 'brk' : 'thr') : pedalAt(e.clientX); onPads.set(e.pointerId, { k, v: I.pedals === 'slide' ? height(e, k) : 1 }); };
+    n.addEventListener('pointerdown', e => { try { n.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ } touch.on = true; I.source = 'touch'; e.preventDefault(); if (I.pedals === 'auto' && I.waiting()) { touch.go = true; return; } set(e); });
+    n.addEventListener('pointermove', e => { if (onPads.has(e.pointerId)) set(e); });
+    for (const t of ['pointerup', 'pointercancel']) n.addEventListener(t, e => onPads.delete(e.pointerId));
+  }
+  /** Contact radius in CSS pixels, from the browser's touch events. */
+  I.radius = e => { let r = 0; for (const t of e.targetTouches) r = Math.max(r, Math.sqrt((t.radiusX || 0) * (t.radiusY || 0))); return r; };
+  for (const t of ['touchstart', 'touchmove']) area.addEventListener(t, e => { if (e.target.closest?.('#tbrk,#tgas')) contact = I.radius(e); }, { passive: true });
+  I.sizeRange = null; // [light, flat], measured in Settings
+  function pedals(dt) {
+    let thr = 0, brk = 0; for (const h of onPads.values()) { if (h.k === 'thr') thr = Math.max(thr, h.v); else brk = Math.max(brk, h.v); }
+    if (I.pedals === 'slide') { touch.thr = thr; touch.brk = brk; }
+    else {
+      const z = I.sizeRange, amt = I.pedals === 'size' && z ? clamp(0.25 + 0.75 * (contact - z[0]) / (z[1] - z[0]), 0.25, 1) : 1;
+      const go = (k, on, up, dn) => { const to = on * amt; touch[k] += clamp(to - touch[k], -dn * dt, up * dt); };
+      go('thr', thr, 4.5, 8); go('brk', brk, 6, 3.6);
+    }
+    bar(el('tbrk'), touch.brk); bar(el('tgas'), touch.thr);
   }
 
   // ---- Controller
@@ -78,6 +102,7 @@ export function makeInput(stage, { onAction, getMap, saveMap }) {
   I.rumble = (strong, weak) => { const now = performance.now(); if (I.source !== 'controller' || now - lastRumble < 90) return; lastRumble = now; pads()[0]?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 110, strongMagnitude: strong, weakMagnitude: weak })?.catch?.(() => {}); };
 
   I.poll = dt => {
+    pedals(dt);
     // Keys are on/off, so pedals and steering ramp like a quick foot and hand.
     const ramp = (k, to, up, dn) => { kb[k] += clamp(to - kb[k], -dn * dt, up * dt); };
     ramp('thr', down.u ? 1 : 0, 4.5, 8); ramp('brk', down.d ? 1 : 0, 6, 3.6);
@@ -86,9 +111,10 @@ export function makeInput(stage, { onAction, getMap, saveMap }) {
     const g = pad(), any = o => Math.abs(o.steer) > 0.02 || o.thr > 0.03 || o.brk > 0.03;
     if (down.l || down.r || down.u || down.d) I.source = 'keyboard'; else if (g && any(g)) I.source = 'controller'; else if (I.mouseOn && any(mouse) && I.source !== 'controller') I.source = 'mouse';
     const src = I.source === 'controller' && g ? g : I.source === 'touch' ? touch : I.source === 'mouse' && I.mouseOn ? mouse : kb;
-    I.active = any(src);
-    return { steer: src.steer, thr: src.thr, brk: src.brk };
+    const auto = src === touch && I.pedals === 'auto';
+    I.active = any(src) || !!touch.go; touch.go = false;
+    return { steer: src.steer, thr: src.thr, brk: src.brk, auto };
   };
-  I.clear = () => { kb.steer = 0; kb.thr = down.u ? 1 : 0; kb.brk = 0; };
+  I.clear = () => { touch.brk = 0; if (I.pedals === 'slide') touch.thr = 0; kb.steer = 0; kb.thr = down.u ? 1 : 0; kb.brk = 0; };
   return I;
 }

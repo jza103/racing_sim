@@ -154,3 +154,16 @@ details p{margin:8px 0 0!important}
 #legend{gap:2px 12px;flex-wrap:wrap;font-size:13px;left:8px;right:8px;top:8px}}
 @media (max-height:480px){.touch #dashes{flex-direction:row-reverse}}
 @media (max-width:480px){.touch[data-state=run] #toast{top:276px}}
+#watchbar{display:none;position:absolute;left:50%;top:14px;transform:translateX(-50%);gap:6px;align-items:center;background:rgba(29,35,33,.88);border-radius:11px;padding:6px 8px}
+[data-mode=watch] #watchbar{display:flex}[data-mode=watch] #reset,[data-mode=watch] .grip{display:none}
+#watchbar button{background:none;border:0;border-radius:7px;color:#dfe3de;font-weight:600;padding:8px 10px}#watchbar button[aria-pressed=true]{background:var(--paper);color:var(--ink)}#watchbar [data-w=play]{min-width:62px}#watchbar input{width:150px;accent-color:#a78bfa}
+[data-mode=watch].solo #dash{display:none}
+.picks button[aria-pressed=true]{background:#efe9fb;box-shadow:inset 4px 0 0 var(--best)}.picks button{padding-left:12px;padding-right:8px}
+.rows .tied{box-shadow:inset 4px 0 0 #f0b429;padding-left:12px}
+.cost{display:grid;grid-template-columns:auto 1fr auto;gap:7px 10px;align-items:center;margin:8px 0;font-variant-numeric:tabular-nums}.cost i{height:12px;background:#ecebe2;border-radius:3px;position:relative;border:0}.cost i:after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#8b938c}.cost u{position:absolute;top:0;bottom:0;border-radius:2px}.cost b{font:700 15px var(--sc);text-align:right}
+[data-pedals=auto] #tgas{display:none}[data-pedals=auto] #tbrk{right:12px;width:min(38%,220px)}
+#tsteer{height:150px!important}#tsteer u{top:36px!important}
+#sizepad{position:relative;overflow:hidden;height:84px;margin-top:10px;border-radius:12px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;touch-action:none;user-select:none;-webkit-user-select:none}#sizepad u{position:absolute;left:0;bottom:0;height:10px;width:100%;background:#58c784;transform-origin:left;transform:scaleX(0)}
+@media (max-width:760px),(pointer:coarse) and (max-height:560px){[data-mode=watch] #watchbar{top:auto;bottom:max(12px,env(safe-area-inset-bottom));width:calc(100% - 20px);max-width:460px;box-sizing:border-box;justify-content:center}#watchbar input{flex:1;min-width:50px;width:auto}#watchbar button{padding:9px 8px}}
+.touch #tools [data-t=watch],.touch[data-state=ready] #tools{display:none!important}
+#tbrk,#tgas{max-height:calc(100% - 94px)}#touch #tsteer{max-height:calc(100% - 94px)}

@@ -2,9 +2,9 @@
 //
 // Everything is compared station by station with the solved ideal, so the time
 // lost in each part of a corner is measured rather than guessed.
-import { G, NV, VSTEP, SLIP_PEAK, slipFor, drag, downforce, driveForce } from './car.js?v=a6ea16a3';
-import { profile, evaluate, usable } from './solver.js?v=a6ea16a3';
-import { LIMIT, PAST } from './sim.js?v=a6ea16a3';
+import { G, NV, VSTEP, SLIP_PEAK, slipFor, drag, downforce, driveForce } from './car.js?v=7f4a54f8';
+import { profile, evaluate, usable } from './solver.js?v=7f4a54f8';
+import { LIMIT, PAST } from './sim.js?v=7f4a54f8';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const MPH = 2.23694;
@@ -302,8 +302,8 @@ export function planOffsets(track, line, handles, lim) {
 }
 
 /** Score a drawn plan as if it were driven perfectly. */
-export function scorePlan({ track, car, env, line, ped, sec, handles }) {
-  const n = planOffsets(track, line, handles, usable(track, car)), mine = evaluate(track, env, n), p2 = idealPedals(track, car, mine);
+export function scorePlan({ track, car, env, line, ped, sec, handles, given }) {
+  const mine = given || evaluate(track, env, planOffsets(track, line, handles, usable(track, car))), p2 = idealPedals(track, car, mine);
   const ch = idealChannels(track, car, mine, p2, sec.start, sec.end);
   const r = analyse({ track, car, env, line, ped, sec, ch, plan: true });
   r.total = mine.T - line.T; r.mine = mine;

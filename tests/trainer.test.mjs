@@ -6,6 +6,7 @@ import { getTrack, trackList } from '../js/tracks.js';
 import { solve, evaluate, profile, pathFromOffsets, usable } from '../js/solver.js';
 import { makeSim, autopilot, slide, LIMIT, PAST } from '../js/sim.js';
 import { viewHeading } from '../js/camera.js';
+import { makePlanner, polish, compare, split } from '../js/paths.js';
 import { execFileSync } from 'node:child_process';
 import * as A from '../js/analysis.js';
 
@@ -115,4 +116,17 @@ test('driving view: turns slowly, does not swing through esses, keeps the road a
     assert.ok(rate < 0.6, `${id} turns at ${rate} rad/s`); assert.ok(off < 0.75, `${id} is ${off} rad off the road`);
     if (id === 'l-chicane' || id === 'l-esses') assert.ok(total < 0.25, `${id} swings ${total}`);
   }
+});
+
+test('ready-made paths: looking ahead never costs time, and finds the turns that are tied together', () => {
+  const P = JSON.parse(readFileSync(new URL('../data/ideal.json', import.meta.url)));
+  const go = id => { const t = getTrack(id), c = makeCar(CARS.roadster), e = envelope(c), line = evaluate(t, e, polish(t, Float64Array.from(P[`roadster/${id}`], v => v / 1000))), secs = A.sections(t, line), pl = makePlanner(t, c, e, line, secs); return { t, c, line, secs, pl, at: k => { const R = [0, 1, 2, 3].map(h => pl.turn(k, h)); return { R, ...compare(t, secs[k], line, R) }; } }; };
+  const b = go('l-next-b'), x = b.at(0), lim = usable(b.t, b.c) + 1e-6;
+  assert.ok(x.one.matters, 'the second corner should change the first'); assert.ok(x.loss[1] > 0.1 && x.loss[2] < 0.03, x.loss.join());
+  for (const r of x.R) assert.ok(Math.max(...r.n.map(Math.abs)) <= lim + 0.01, `leaves the road by ${Math.max(...r.n.map(Math.abs)) - lim}`);
+  const a = go('l-next-a').at(0); assert.ok(!a.one.matters && a.run.matters, 'a straight, not a turn, shapes this one');
+  const lr = go('limerock'), k = lr.secs.findIndex(s => s.corner.id === 'T3'), t3 = lr.at(k); assert.ok(t3.one.matters);
+  const cost = split(lr.t, lr.secs, t3.R[1]).map((v, i) => v - split(lr.t, lr.secs, lr.line)[i]);
+  assert.ok(cost[k] < 0 && cost[k + 1] > 0.1, 'quicker in T3, slower in T4'); assert.ok(Math.abs(cost.reduce((p, q) => p + q, 0) - (t3.R[1].T - lr.line.T)) < 1e-6);
+  const laps = [0, 1].map(h => lr.pl.lap(h).T - lr.line.T); assert.ok(laps[0] > 0.3 && laps[1] < 0.15, laps.join());
 });

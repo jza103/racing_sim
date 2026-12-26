@@ -7,8 +7,8 @@
 <meta name="description" content="Practise corners one at a time and see exactly where the time goes.">
 <meta name="theme-color" content="#1d2321">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d2321'/%3E%3Cpath d='M6 27C6 13 12 7 27 7' fill='none' stroke='%23a78bfa' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='11.5' cy='12.5' r='3.5' fill='%23ff8f2b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/style.css?v=a6ea16a3">
-<link rel="modulepreload" href="js/app.js?v=a6ea16a3">
+<link rel="stylesheet" href="css/style.css?v=7f4a54f8">
+<link rel="modulepreload" href="js/app.js?v=7f4a54f8">
 </head>
 <body data-mode="drive" data-state="ready">
 <header>
@@ -28,14 +28,14 @@
       <div id="timer"><b id="tnow">0.00</b><span id="tdelta"></span><small id="tgap"></small></div>
       <div id="dashes">
         <div id="best" class="dash">
-          <h4>Best lap, same point</h4>
+          <h4 id="besth">Best lap, same point</h4>
           <canvas id="btyres" width="176" height="208"></canvas>
           <div class="speed"><b id="bspd">0</b><span class="unit">mph</span></div>
           <div class="ped"><label><i class="b"><u id="bb"></u></i>Brake</label><label><i class="t"><u id="bt"></u></i>Gas</label></div>
           <div class="steer"><div class="wheel"><u id="bw"></u></div>Steering</div>
         </div>
         <div id="dash" class="dash">
-          <h4>You</h4>
+          <h4 id="you">You</h4>
           <canvas id="tyres" width="176" height="208"></canvas>
           <div class="speed"><b id="spd">0</b><span class="unit">mph</span></div>
           <div class="ped"><label><i class="b"><u id="pb"></u></i>Brake</label><label><i class="t"><u id="pt"></u></i>Gas</label></div>
@@ -49,7 +49,8 @@
     <div id="legend"></div>
     <button id="reset"><b>Restart</b><kbd>R</kbd></button>
     <div id="views" role="group" aria-label="How much track to show"></div>
-    <div id="tools" role="group" aria-label="View"><button data-t="ghost">Ghost car <kbd>G</kbd></button><button data-t="guide">Line <kbd>L</kbd></button><button data-t="full">Big view <kbd>F</kbd></button><button data-t="out" aria-label="Zoom out">−</button><button data-t="in" aria-label="Zoom in">+</button></div>
+    <div id="tools" role="group" aria-label="View"><button data-t="ghost">Ghost car <kbd>G</kbd></button><button data-t="watch">Watch <kbd>H</kbd></button><button data-t="guide">Line <kbd>L</kbd></button><button data-t="full">Big view <kbd>F</kbd></button><button data-t="out" aria-label="Zoom out">−</button><button data-t="in" aria-label="Zoom in">+</button></div>
+    <div id="watchbar" role="group" aria-label="Playback"></div>
     <button id="menu">Menu</button>
     <div id="touch" aria-hidden="true"><div id="tsteer"><span>Slide to steer</span><u></u></div><div id="tbrk"><span>Brake</span><u></u></div><div id="tgas"><span>Gas</span><u></u></div></div>
     <div id="charts" hidden></div>
@@ -57,6 +58,6 @@
   <aside id="panel"></aside>
 </main>
 <div id="settings" hidden></div>
-<script type="module" src="js/app.js?v=a6ea16a3"></script>
+<script type="module" src="js/app.js?v=7f4a54f8"></script>
 </body>
 </html>
