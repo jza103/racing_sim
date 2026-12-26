@@ -10,6 +10,7 @@ Plain HTML, CSS and JavaScript. There is no build step.
 
     npm run serve        # http://localhost:8080
     npm test             # solver, physics and coaching checks
+    npm run stamp        # refresh the ?v= tags on file links; run before every commit
     npm run precompute   # re-solve the stored ideal lines after changing cars, tracks or physics
 
 ## How it works

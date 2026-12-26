@@ -5,7 +5,7 @@
 // (brake) pass against the car's envelope. An adjoint sweep gives the exact
 // gradient of lap time with respect to every offset, and Adam walks downhill.
 
-import { NW, NV, VSTEP } from './car.js';
+import { NW, NV, VSTEP } from './car.js?v=e763eef1';
 
 const out = { a: 0, dv: 0, dk: 0 };
 function lookup(tab, env, v, k) {

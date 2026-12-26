@@ -2,8 +2,9 @@
 //
 // Everything is compared station by station with the solved ideal, so the time
 // lost in each part of a corner is measured rather than guessed.
-import { G, NV, VSTEP, SLIP_PEAK, slipFor, drag, downforce, driveForce } from './car.js';
-import { profile, evaluate, usable } from './solver.js';
+import { G, NV, VSTEP, SLIP_PEAK, slipFor, drag, downforce, driveForce } from './car.js?v=e763eef1';
+import { profile, evaluate, usable } from './solver.js?v=e763eef1';
+import { LIMIT, PAST } from './sim.js?v=e763eef1';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const MPH = 2.23694;
@@ -58,7 +59,7 @@ export function whatsNext(track, sec) {
 export function resample(run, track, i0, i1) {
   const S = run.samples, ds = track.ds, n = i1 - i0 + 1;
   if (n < 5 || !S.length || S[0].s > i0 * ds + ds || S[S.length - 1].s < i1 * ds - ds) return null;
-  const keys = ['t', 'n', 'x', 'y', 'v', 'thr', 'brk', 'steer', 'slipF', 'slipR', 'cut', 'off', 'lock', 'spin', 'w0', 'w1', 'w2', 'w3'];
+  const keys = ['t', 'n', 'x', 'y', 'v', 'thr', 'brk', 'steer', 'slipF', 'slipR', 'cut', 'gF', 'gR', 'off', 'lock', 'spin', 'w0', 'w1', 'w2', 'w3'];
   const o = { i0, i1, len: n }; for (const k of keys) o[k] = new Float64Array(n);
   let q = 1;
   for (let i = 0; i < n; i++) {
@@ -68,6 +69,13 @@ export function resample(run, track, i0, i1) {
     for (const k of keys) o[k][i] = a[k] * (1 - f) + b[k] * f;
   }
   return o;
+}
+
+/** Share of the corner, turn-in to exit, spent below, at and past the tyres' limit. */
+export function gripShare(r) {
+  const c = r.ch, a = Math.max(0, r.you.turn), b = Math.min(c.len - 1, r.sec.b - c.i0), o = { under: 0, at: 0, past: 0, T: 0 };
+  for (let i = a; i < b; i++) { const g = Math.max(c.gF[i], c.gR[i]), dt = c.t[i + 1] - c.t[i]; o[g > PAST ? 'past' : g >= LIMIT ? 'at' : 'under'] += dt; o.T += dt; }
+  return o.T > 0.2 ? o : null;
 }
 
 export function idealChannels(track, car, line, ped, i0, i1) {

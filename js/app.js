@@ -1,19 +1,19 @@
-import { CARS, makeCar, envelope, DRIVE } from './car.js';
-import { trackList, getTrack, TYPES } from './tracks.js';
-import { evaluate, usable } from './solver.js';
-import { makeSim, autopilot, ASSISTS } from './sim.js';
-import * as A from './analysis.js';
-import { makeView, drawTyres, COL } from './view.js';
-import { traces, dots } from './charts.js';
-import { makeInput } from './input.js';
-import { TECH, SYMPTOMS } from './techniques.js';
+import { CARS, makeCar, envelope, DRIVE } from './car.js?v=e763eef1';
+import { trackList, getTrack, TYPES } from './tracks.js?v=e763eef1';
+import { evaluate, usable } from './solver.js?v=e763eef1';
+import { makeSim, autopilot, ASSISTS, slide, LIMIT, PAST } from './sim.js?v=e763eef1';
+import * as A from './analysis.js?v=e763eef1';
+import { makeView, drawTyres, COL } from './view.js?v=e763eef1';
+import { traces, dots } from './charts.js?v=e763eef1';
+import { makeInput } from './input.js?v=e763eef1';
+import { TECH, SYMPTOMS } from './techniques.js?v=e763eef1';
 
 const $ = id => document.getElementById(id), body = document.body;
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('rlt.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('rlt.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const sgn = (v, p = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(p)}`;
 const lapFmt = t => (t >= 60 ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : t.toFixed(2));
 
-const set = { assist: 'full', guide: 2, ghost: true, camera: 'heading', metric: false, mouse: false, weight: true, planView: 'corner', marks: true, full: true, zoom: 1, ...store.get('set', {}) };
+const set = { assist: 'full', guide: 2, ghost: true, camera: 'heading', metric: false, mouse: false, weight: true, planView: 'corner', marks: true, warn: true, full: true, zoom: 1, ...store.get('set', {}) };
 A.units.metric = set.metric;
 let customSpec = store.get('custom', null);
 const G = { mode: 'drive', state: 'ready', trackId: 'l-90', carId: 'roadster', secIdx: 0 };
@@ -21,7 +21,7 @@ let presets = null, track, car, env, line, ped, state, secs, sim, run, ideal, vi
 const lineCache = {};
 
 // ---------- Solver worker
-const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=e763eef1', import.meta.url), { type: 'module' });
 const jobs = {}; let jobId = 0;
 worker.onmessage = ({ data }) => { const j = jobs[data.id]; if (!j) return; if (data.n) { delete jobs[data.id]; j.ok(data.n); } else j.progress?.(data.progress); };
 worker.onerror = e => { for (const k in jobs) { jobs[k].fail(e); delete jobs[k]; } };
@@ -90,10 +90,10 @@ function physics(dt) {
     run.last = S.loc.i;
     if (++run.k % 4 === 0) {
       const v = Math.hypot(S.vx, S.vy);
-      run.samples.push({ s: S.loc.s + run.base * track.L, t: S.t, n: S.loc.n, x: S.x, y: S.y, v, thr: S.thr, brk: S.brk, steer: S.steer, slipF: S.slipF, slipR: S.slipR, cut: S.cut, off: S.off, lock: +S.lock, spin: +S.spin, w0: S.fz[0], w1: S.fz[1], w2: S.fz[2], w3: S.fz[3] });
+      run.samples.push({ s: S.loc.s + run.base * track.L, t: S.t, n: S.loc.n, x: S.x, y: S.y, v, thr: S.thr, brk: S.brk, steer: S.steer, slipF: S.slipF, slipR: S.slipR, cut: S.cut, gF: S.ask[0], gR: S.ask[1], off: S.off, lock: +S.lock, spin: +S.spin, w0: S.fz[0], w1: S.fz[1], w2: S.fz[2], w3: S.fz[3] });
       for (let w = 0; w < 4; w++) { // tyre marks
         const f = w < 2, x = S.x + (f ? car.a : -car.b) * Math.cos(S.yaw) - (w % 2 ? -1 : 1) * car.tw / 2 * Math.sin(S.yaw), y = S.y + (f ? car.a : -car.b) * Math.sin(S.yaw) + (w % 2 ? -1 : 1) * car.tw / 2 * Math.cos(S.yaw);
-        const sl = (f ? S.slipF : S.slipR) > 1.25 || ((S.lock || S.spin) && S.use[w] > 0.8);
+        const sl = S.ask[f ? 0 : 1] > PAST || ((S.lock || S.spin) && S.use[w] > 0.8);
         if (sl && v > 4 && prevW[w]) view.skid(prevW[w][0], prevW[w][1], x, y);
         prevW[w] = sl ? [x, y] : null;
       }
@@ -103,7 +103,7 @@ function physics(dt) {
       if (v < 1.5) run.stuck += 1 / 60; else run.stuck = 0;
     }
   }
-  if (sim.slipF > 1.2 || sim.slipR > 1.2 || S.lock || S.spin) input.rumble(0.35, sim.slipR > sim.slipF ? 0.8 : 0.3); else if (S.off) input.rumble(0.5, 0.5);
+  if (sim.ask[0] > PAST || sim.ask[1] > PAST || S.lock || S.spin) input.rumble(0.35, sim.slipR > sim.slipF ? 0.8 : 0.3); else if (S.off) input.rumble(0.5, 0.5);
 }
 
 function analyseSec(s, i0, i1) {
@@ -134,7 +134,7 @@ function showReport(r, samples) {
   report = r; r.samples = samples; setState('done'); $('legend').innerHTML = ''; $('charts').hidden = view.H < 240; $('toast').className = '';
   frameReport(); redraw = traces($('charts'), r, track, i => { hover = i; });
 }
-function frameReport() { const h = $('charts').hidden ? 0 : $('charts').getBoundingClientRect().height, r = report; if (!r) return; const k = view.W < 620 ? 0.5 : 1; view.fit(Math.max(r.ch.i0, r.sec.a - Math.round(45 * k)), Math.min(r.ch.i1, r.sec.b + Math.round(28 * k)), 34 * k, h, k < 1 ? 34 : 0); }
+function frameReport() { const h = $('charts').hidden ? 0 : $('charts').getBoundingClientRect().height, r = report; if (!r) return; const k = view.W < 620 ? 0.5 : 1; view.fit(Math.max(r.ch.i0, r.sec.a - Math.round(45 * k)), Math.min(r.ch.i1, r.sec.b + Math.round(28 * k)), 34 * k, h, k < 1 ? 48 : 0); }
 function frameLap() { view.fit(0, track.N - 1, 40); }
 let toastT; function toast(t) { $('toast').textContent = t; $('toast').className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { $('toast').className = ''; }, 3200); }
 
@@ -164,6 +164,12 @@ function weightHtml(r) {
   const say = r.best.brakeS == null ? 'This corner is taken with little or no brake, so the weight mostly moves from side to side.' : diff > 0.04 ? `At turn-in you had less weight on the front tyres than the best lap, so they had less grip to turn the car. ${r.best.brakeEndS - r.best.turnS > 6 ? 'Keep a little more brake on as you turn.' : 'Turn while the nose is still loaded from braking.'}` : diff < -0.04 ? 'At turn-in you had more weight on the front than the best lap. Ease off the brake a little more before you turn.' : 'Your weight at turn-in matches the best lap.';
   return `<h3>Where the weight was</h3><div class="wt">${cars}</div><p class="sub">${say} Bigger circles carry more weight. ${$('charts').hidden ? '' : 'Move along the traces to see it on the car.'}</p>`;
 }
+function gripHtml(r) {
+  const g = A.gripShare(r); if (!g) return ''; const p = { under: Math.round(g.under / g.T * 100), past: Math.round(g.past / g.T * 100) }; p.at = 100 - p.under - p.past;
+  const say = p.past >= 25 ? 'Past the limit the tyres slide and the car will not turn any tighter. Slow a little more before you turn, or ease the pedal you are on.' : p.under >= 45 ? 'There was grip left over. You can carry more speed or use the pedals more.' : 'You kept the tyres close to their limit for most of the corner.';
+  const cols = [['under', '#a9b1aa', 'Grip to spare'], ['at', '#d9a400', 'At the limit'], ['past', '#c22d1a', 'Sliding']];
+  return `<h3>How close to the limit</h3><div class="split" role="img" aria-label="${cols.map(c => `${c[2]} ${p[c[0]]}%`).join(', ')}">${cols.filter(c => p[c[0]] > 0).map(c => `<i style="background:${c[1]};flex:${p[c[0]]}"></i>`).join('')}</div><div class="key">${cols.map(c => `<span><i style="background:${c[1]}"></i>${c[2]} <b>${p[c[0]]}%</b></span>`).join('')}</div><p class="sub">${say}</p>`;
+}
 function reportBody(r) {
   const f = r.findings, p = r.phases, worst = Object.entries(p).sort((a, b) => b[1] - a[1])[0];
   const first = f[0] && (r.grade > 0 || !r.clean) ? `<div class="first"><small>Fix this first</small><h3>${f[0].title}</h3><p>${f[0].detail}</p><p class="do">${f[0].fix}</p><small>Sheet ${String(f[0].sheet).padStart(2, '0')}, ${f[0].sheetName}</small></div>` : '<div class="first"><h3>Nothing left to fix here</h3><p>You are within a whisker of the best this car can do. Repeat it, or move to another corner.</p></div>';
@@ -171,7 +177,7 @@ function reportBody(r) {
     ${lossBar(r)}${first}
     ${f.length > 1 ? `<h3>After that</h3>${f.slice(1, 4).map(x => `<div class="more"><b>${x.title}</b><p>${x.detail}</p><small>${x.fix}</small></div>`).join('')}` : ''}
     ${r.good.length ? `<h3>Already right</h3><p>${r.good.join(', ')}.</p>` : ''}
-    ${weightHtml(r)}
+    ${gripHtml(r)}${weightHtml(r)}
     <h3>Where the time went</h3><table><tr><th>Way in</th><th>Middle</th><th>Way out</th></tr><tr>${['entry', 'mid', 'exit'].map((k, i) => `<td style="${i ? '' : 'text-align:left'}">${worst[0] === k && worst[1] > 0.03 ? '<b>' : ''}${sgn(p[k])} s</td>`).join('')}</tr></table>
     <h3>You and the best line</h3><table><tr><th>Point</th><th>You</th><th>Best</th><th>Difference</th></tr>${A.table(r).map(q => `<tr>${q.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`;
 }
@@ -320,9 +326,10 @@ function settings() {
   const map = input.pad && store.get('pads', {})[input.pad];
   $('settings').innerHTML = `<h3>Driving help</h3>${seg('assist', Object.entries(ASSISTS).map(([k, a]) => [k, a.label]))}<p>Full help keeps the car stable and stops the pedals overpowering the tyres. With no help you can lock wheels and spin.</p>
     <h3>Line on the road</h3>${seg('guide', [[2, 'Full line'], [1, 'Markers'], [0, 'None']])}<p>Red is braking, and it fades where you should ease off. Try markers once you know the corner.</p>
-    <h3>Ghost car</h3>${seg('ghost', [[true, 'Show'], [false, 'Hide']])}<h3>Best-lap marks</h3>${seg('marks', [[true, 'Show'], [false, 'Hide']])}<p>Purple marks on your speed, pedals, steering and weight, showing the best lap at the same point on the road.</p>
+    <h3>Ghost car</h3>${seg('ghost', [[true, 'Show'], [false, 'Hide']])}<h3>Best-lap readings</h3>${seg('marks', [[true, 'Show'], [false, 'Hide']])}<p>A second panel with the best lap's speed, pedals, steering and weight at the same point on the road. It works with the ghost car hidden too.</p>
     <h3>While driving</h3>${seg('full', [[true, 'Big view'], [false, 'Keep panels']])}<p>Big view hides the menus and side panel until you finish. Zoom with + and −, or the mouse wheel.</p>
-    <h3>Weight on the car</h3>${seg('weight', [[true, 'Show'], [false, 'Hide']])}<p>Circle size is the weight on each tyre. Yellow is close to the limit of grip, and red is sliding.</p>
+    <h3>Sliding warning</h3>${seg('warn', [[true, 'Show'], [false, 'Hide']])}<p>A note beside the car when the tyres go past their limit, with what to ease.</p>
+    <h3>Weight on the car</h3>${seg('weight', [[true, 'Show'], [false, 'Hide']])}<p>Circle size is the weight on each tyre. Gold is at the limit of grip, which is where you want to be. Red is past it, and sliding.</p>
     <h3>View</h3>${seg('camera', [['heading', 'Turns with the road'], ['fixed', 'Never turns']])}<p>Either way, steering and pedals do not move the view.</p>
     <h3>Units</h3>${seg('metric', [[false, 'mph'], [true, 'km/h']])}
     <h3>Controller</h3><p id="padname">${input.pad ? 'Connected: ' + esc(input.pad.replace(/\(.*/, '')) + (map ? ' (custom set-up)' : '') : 'Plug one in and press any button.'}</p>
@@ -332,7 +339,7 @@ function settings() {
     <h3>Keys</h3><div class="keys"><kbd>R</kbd><span>Restart (Space also works)</span><kbd>N</kbd><span>Next corner. <kbd>B</kbd> goes back</span><kbd>L</kbd><span>Line on the road</span><kbd>G</kbd><span>Ghost car on or off</span><kbd>F</kbd><span>Big view on or off</span><kbd>+</kbd><span>Zoom in. <kbd>−</kbd> zooms out</span><kbd>V</kbd><span>View</span></div>`;
 }
 function change(k, v) {
-  set[k] = v; store.set('set', set); tools(); A.units.metric = set.metric; input.mouseOn = set.mouse; $('spdu').textContent = A.spdUnit();
+  set[k] = v; store.set('set', set); tools(); A.units.metric = set.metric; input.mouseOn = set.mouse; document.querySelectorAll('.unit').forEach(e => { e.textContent = A.spdUnit(); });
   if (k === 'assist' && run && G.state !== 'done') { reset(); setState('ready'); }
   if (k === 'metric') { fillSelects(); if (G.mode === 'compare') comparePanel(); else if (G.mode === 'plan') planPanel(); else if (G.state === 'done') { report ? drillPanel() : lapPanel(); } else if (G.mode === 'drive') readyPanel(); redraw?.(); }
   if (!$('settings').hidden) settings();
@@ -514,34 +521,51 @@ function drawDrive() {
   else if (set.guide === 2) { view.stroke(guidePaths.all, COL.best, 2.5); for (const b of guidePaths.brake) view.stroke(b, 'rgba(255,80,60,.42)', 3); }
   markers(); view.trail(run.samples, 0, COL.you, 1.5);
   if (set.ghost && G.state === 'run') { const c = clock(), g = c != null && idealAt(c); if (g) { const i = wrap(run.sp + Math.round(g.at)); if (set.weight) view.weights(g.x, g.y, g.yaw, car, state.fz.map(a => a[i]), null, null, true); view.car(g.x, g.y, g.yaw, car, { color: COL.best, ghost: true, brake: ped.brk[i] > 0.05 }); } }
-  if (set.weight) { const f = sim.slipF > 1.15, b = sim.slipR > 1.15; view.weights(sim.x, sim.y, sim.yaw, car, sim.fz, sim.use, [f, f, b, b]); }
+  if (set.weight) { const f = sim.ask[0] > PAST, b = sim.ask[1] > PAST; view.weights(sim.x, sim.y, sim.yaw, car, sim.fz, sim.use, [f, f, b, b]); }
   view.car(sim.x, sim.y, sim.yaw, car, { sim });
+  if (G.state === 'run' && set.warn) slideNote();
 }
+// Says which end is sliding and what frees it. Waits a moment before showing or
+// going away, so brushing the limit does not make it flicker.
+let note = { s: null, side: 1, want: null, since: 0, seen: 0 };
+function slideNote() {
+  const s = slide(sim), t = sim.t; if (t < note.since || t < note.seen) note = { s: null, side: 1, want: null, since: t, seen: t };
+  if (s?.key !== note.want) { note.want = s?.key; note.since = t; }
+  if (s && (note.s?.key === s.key || t - note.since > 0.12)) { if (!note.s) note.side = sim.steer < 0 ? -1 : 1; note.s = s; note.seen = t; }
+  if (note.s && t - note.seen > 0.35) note.s = null;
+  if (note.s) view.note(sim.x, sim.y, note.side, note.s.title, note.s.fix, body.classList.contains('touch') ? 142 : 8);
+}
+const gripNow = [0, 0];
 function hud() {
   const c = clock(), at = sim.loc.s / track.ds + run.base * track.N;
   $('tnow').textContent = c == null ? '0.00' : lapFmt(Math.max(0, c));
   if (c != null) { const q = Math.max(0, Math.min(ideal.len - 2, at - run.sp)), i = q | 0, d = c - (ideal.t[i] + (ideal.t[i + 1] - ideal.t[i]) * (q - i) - ideal.t[run.i0 - run.sp]); $('tdelta').textContent = sgn(d); $('tdelta').style.color = d < 0.05 ? '#c3b0ff' : d < 0.4 ? '#8fe0ac' : '#ffb27a'; } else $('tdelta').textContent = '';
-  // The best lap at this same point on the road, as purple marks over your own readings.
+  // The best lap at this same point on the road, in its own panel.
   const show = set.marks, i = wrap(Math.round(at)), v = Math.hypot(sim.vx, sim.vy); $('hud').classList.toggle('vs', show);
   if (show) {
-    $('spdb').textContent = `Best ${A.spd(line.v[i])}`; $('bb').style.bottom = ped.brk[i] * 100 + '%'; $('bt').style.bottom = ped.thr[i] * 100 + '%'; $('bw').style.transform = `translateX(${-state.steer[i] * 43}px)`;
+    $('bspd').textContent = A.spd(line.v[i]); $('bb').style.transform = `scaleY(${ped.brk[i]})`; $('bt').style.transform = `scaleY(${ped.thr[i]})`; $('bw').style.transform = `translateX(${-state.steer[i] * 43}px)`;
+    drawTyres($('btyres'), { fz: state.fz.map(a => a[i]), car });
     const g = c != null && idealAt(c), m = g ? Math.round((run.sp + g.at - at) * track.ds) : null; $('tgap').textContent = m == null ? '' : Math.abs(m) < 2 ? 'Level' : `${Math.abs(m)} m ${m > 0 ? 'behind' : 'ahead'}`;
   } else $('tgap').textContent = '';
   $('spd').textContent = A.spd(v); $('pb').style.transform = `scaleY(${sim.brk})`; $('pt').style.transform = `scaleY(${sim.thr})`; $('pw').style.transform = `translateX(${-sim.steer * 43}px)`;
-  drawTyres($('tyres'), sim, show ? state.fz.map(a => a[i]) : null);
+  for (const [k, id] of ['gf', 'gr'].entries()) {
+    gripNow[k] += (sim.ask[k] - gripNow[k]) * 0.35; const g = Math.min(1.5, gripNow[k]), el = $(id);
+    el.style.transform = `translateX(${(g / 1.5) * 100}%)`; el.parentNode.className = g > PAST ? 'past' : g >= LIMIT ? 'at' : '';
+  }
+  drawTyres($('tyres'), sim);
   const stuck = run.stuck > 1.6 || Math.abs(sim.loc.n) > 45; if (stuck !== run.told) { run.told = stuck; $('hint').innerHTML = stuck ? `Press <b>${body.classList.contains('touch') ? 'Restart' : input.source === 'controller' ? 'A' : 'R'}</b> to go again` : ''; }
 }
 function drawReview() {
   view.base(); view.stroke(guidePaths.all, COL.best, 3);
   if (!report) { view.trail(lapReport.samples, 0, COL.you, 2.5); for (const r of lapReport.results) { const s = r.sec, i = wrap(Math.round((s.a + s.b) / 2)), o = -s.corner.dir * (track.width / 2 + 20 / view.cam.z); view.label(track.x[i] + o * track.nx[i], track.y[i] + o * track.ny[i], `${s.corner.id} ${sgn(r.total)}`, { size: 14, bg: r.grade > 2 ? '#b9331f' : '#1d2321' }); } }
   else {
-    const r = report, S = r.samples.filter(q => q.s >= r.ch.i0 * track.ds - 3 && q.s <= r.ch.i1 * track.ds + 3); view.trail(S, 0, COL.you, 3);
+    const r = report, S = r.samples.filter(q => q.s >= r.ch.i0 * track.ds - 3 && q.s <= r.ch.i1 * track.ds + 3); view.trail(S, 0, COL.you, 3); view.trailWhere(S, q => q.gF > PAST || q.gR > PAST, '#e0301e', 6);
     const p = (ch, s) => { const q = Math.max(0, Math.min(ch.len - 1, Math.round(s / track.ds - ch.i0))); return [ch.x[q], ch.y[q]]; };
     for (const [ch, f, c] of [[r.I, r.best, COL.best], [r.ch, r.you, COL.you]]) for (const [s, t] of [[f.brakeS, 'B'], [f.turnS, 'T'], [f.apexS, 'A'], [f.fullS, 'F']]) if (s != null && s < r.ch.i1 * track.ds - 6) view.dot(...p(ch, s), view.W < 620 ? 7 : 9, c, t);
     if (hover >= 0) { view.dot(r.I.x[hover], r.I.y[hover], 7, COL.best, '', '#fff'); const c = r.ch, a = Math.max(0, hover - 1), b = Math.min(c.len - 1, hover + 1), yaw = Math.atan2(c.y[b] - c.y[a], c.x[b] - c.x[a]);
       view.weights(c.x[hover], c.y[hover], yaw, car, [c.w0[hover], c.w1[hover], c.w2[hover], c.w3[hover]]); view.car(c.x[hover], c.y[hover], yaw, car); }
   }
-  if (!$('legend').innerHTML) $('legend').innerHTML = `<span><i style="background:${COL.you}"></i>You</span><span><i style="background:${COL.best}"></i>Best</span>${report ? '<span>B brake, T turn-in, A apex, F full throttle</span>' : ''}`;
+  if (!$('legend').innerHTML) $('legend').innerHTML = `<span><i style="background:${COL.you}"></i>You</span><span><i style="background:${COL.best}"></i>Best</span>${report ? '<span><i style="background:#e0301e;height:6px"></i>Sliding</span><span>B brake, T turn-in, A apex, F full throttle</span>' : ''}`;
 }
 
 // ---------- Start
@@ -554,8 +578,8 @@ touchy(matchMedia('(pointer:coarse)').matches && !matchMedia('(any-pointer:fine)
 addEventListener('pointerdown', e => { if (e.pointerType === 'touch') touchy(true); }, true);
 addEventListener('keydown', e => { if (KEYISH.test(e.code) && body.classList.contains('touch')) touchy(false); });
 const KEYISH = /^(Arrow|Key[WASDR])/;
-wire(); tools(); view.resize(); $('spdu').textContent = A.spdUnit();
+wire(); tools(); view.resize(); document.querySelectorAll('.unit').forEach(e => { e.textContent = A.spdUnit(); });
 const last = store.get('last', null); if (last && trackList().some(t => t.id === last.trackId)) { G.trackId = last.trackId; G.carId = last.carId === 'custom' && !customSpec ? 'roadster' : last.carId; G.secIdx = getTrack(G.trackId).corners.length > 1 ? -1 : 0; }
-try { presets = await (await fetch(new URL('../data/ideal.json', import.meta.url))).json(); } catch { presets = {}; }
+try { presets = await (await fetch(new URL('../data/ideal.json?v=e763eef1', import.meta.url))).json(); } catch { presets = {}; }
 await load(); requestAnimationFrame(frame);
 if (new URLSearchParams(location.search).has('debug')) window.__t = { G, get sim() { return sim; }, get run() { return run; }, get line() { return line; }, get report() { return report; }, get lap() { return lapReport; }, get secs() { return secs; }, get track() { return track; }, get plan() { return plan; }, autopilot, view, physics, driveCam, get cmp() { return cmp; }, input };

@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { CARS, makeCar, envelope, NW } from '../js/car.js';
 import { getTrack, trackList } from '../js/tracks.js';
 import { solve, evaluate, profile, pathFromOffsets, usable } from '../js/solver.js';
-import { makeSim, autopilot } from '../js/sim.js';
+import { makeSim, autopilot, slide, LIMIT, PAST } from '../js/sim.js';
+import { execFileSync } from 'node:child_process';
 import * as A from '../js/analysis.js';
 
 const car = makeCar(CARS.roadster), env = envelope(car);
@@ -91,3 +92,16 @@ test('car changes move the result the expected way', () => {
   const t = getTrack('l-exit'), T = o => { const c = makeCar({ ...CARS.roadster, ...o }); return solve(t, c, envelope(c), { iters: 900 }).T; };
   const base = T({ kw: 250 }); assert.ok(T({ kw: 250, drive: 'FWD' }) > base + 0.1); assert.ok(T({ kw: 350 }) < base); assert.ok(T({ kw: 250, mass: 950 }) < base);
 });
+
+test('grip reading: steady at the limit, past it when asked for too much, and the car says why', () => {
+  const N = 2001, z = () => new Float64Array(N), t = { N, ds: 2, L: 4000, closed: false, width: 1e5, x: z().map((_, i) => 2 * i), y: z(), th: z(), nx: z(), ny: z().fill(1), k: z() };
+  const go = (assist, inp) => { const S = makeSim(makeCar(CARS.roadster), t, assist); S.place(300, 0, 33); for (let i = 0; i < 160; i++) S.step(1 / 240, inp); return S; };
+  const calm = go('full', { steer: 0.15, thr: 0, brk: 0 }); assert.ok(calm.ask[0] < LIMIT); assert.equal(slide(calm), null);
+  const edge = go('full', { steer: 0.8, thr: 0, brk: 0 }); assert.ok(edge.ask[0] >= LIMIT && edge.ask[0] <= PAST, `edge ${edge.ask[0]}`);
+  const lots = go('full', { steer: 1, thr: 0, brk: 0 }); assert.ok(lots.ask[0] > PAST); assert.ok(slide(lots));
+  assert.ok(Math.abs(lots.ay) > 9, 'full steering still turns at the limit');
+  assert.equal(slide(go('some', { steer: 1, thr: 0, brk: 1 })).fix, 'Ease the brake to turn');
+  assert.equal(slide(go('off', { steer: 1, thr: 0, brk: 1 })).key, 'lock');
+});
+
+test('file version tags are current', () => { execFileSync(process.execPath, [new URL('../tools/stamp.mjs', import.meta.url).pathname, '--check']); });
