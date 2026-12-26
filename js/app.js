@@ -13,7 +13,7 @@ const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('rlt.' 
 const sgn = (v, p = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(p)}`;
 const lapFmt = t => (t >= 60 ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : t.toFixed(2));
 
-const set = { assist: 'full', guide: 2, ghost: true, camera: 'heading', metric: false, mouse: false, weight: true, planView: 'corner', ...store.get('set', {}) };
+const set = { assist: 'full', guide: 2, ghost: true, camera: 'heading', metric: false, mouse: false, weight: true, planView: 'corner', marks: true, full: true, zoom: 1, ...store.get('set', {}) };
 A.units.metric = set.metric;
 let customSpec = store.get('custom', null);
 const G = { mode: 'drive', state: 'ready', trackId: 'l-90', carId: 'roadster', secIdx: 0 };
@@ -320,28 +320,36 @@ function settings() {
   const map = input.pad && store.get('pads', {})[input.pad];
   $('settings').innerHTML = `<h3>Driving help</h3>${seg('assist', Object.entries(ASSISTS).map(([k, a]) => [k, a.label]))}<p>Full help keeps the car stable and stops the pedals overpowering the tyres. With no help you can lock wheels and spin.</p>
     <h3>Line on the road</h3>${seg('guide', [[2, 'Full line'], [1, 'Markers'], [0, 'None']])}<p>Red is braking, and it fades where you should ease off. Try markers once you know the corner.</p>
-    <h3>Best-lap car</h3>${seg('ghost', [[true, 'Show'], [false, 'Hide']])}<p>Also adds purple marks to your speed, pedals, steering and weight, showing the best lap at the same point on the road.</p>
+    <h3>Ghost car</h3>${seg('ghost', [[true, 'Show'], [false, 'Hide']])}<h3>Best-lap marks</h3>${seg('marks', [[true, 'Show'], [false, 'Hide']])}<p>Purple marks on your speed, pedals, steering and weight, showing the best lap at the same point on the road.</p>
+    <h3>While driving</h3>${seg('full', [[true, 'Big view'], [false, 'Keep panels']])}<p>Big view hides the menus and side panel until you finish. Zoom with + and −, or the mouse wheel.</p>
     <h3>Weight on the car</h3>${seg('weight', [[true, 'Show'], [false, 'Hide']])}<p>Circle size is the weight on each tyre. Yellow is close to the limit of grip, and red is sliding.</p>
     <h3>View</h3>${seg('camera', [['heading', 'Turns with the road'], ['fixed', 'Never turns']])}<p>Either way, steering and pedals do not move the view.</p>
     <h3>Units</h3>${seg('metric', [[false, 'mph'], [true, 'km/h']])}
     <h3>Controller</h3><p id="padname">${input.pad ? 'Connected: ' + esc(input.pad.replace(/\(.*/, '')) + (map ? ' (custom set-up)' : '') : 'Plug one in and press any button.'}</p>
-    <div class="keys"><b>Left stick</b><span>Steer</span><b>Right trigger</b><span>Throttle</span><b>Left trigger</b><span>Brake</span><b>A or Start</b><span>Restart</span><b>D-pad, bumpers</b><span>Previous or next corner</span><b>Y / X / Back</b><span>Line / best-lap car / view</span></div>
+    <div class="keys"><b>Left stick</b><span>Steer</span><b>Right trigger</b><span>Throttle</span><b>Left trigger</b><span>Brake</span><b>A or Start</b><span>Restart</span><b>D-pad, bumpers</b><span>Previous or next corner</span><b>Y / X / Back</b><span>Line / ghost car / view</span></div>
     <div class="act"><button class="alt" data-cal="1">Set up a wheel or other controller</button>${map ? '<button class="alt" data-cal="0">Use standard set-up</button>' : ''}</div><p id="cal" role="status" style="color:var(--ink);font-weight:600"></p>
     <h3>Mouse steering</h3>${seg('mouse', [[false, 'Off'], [true, 'On']])}<p>Left and right steers. Up is throttle, down is brake.</p>
-    <h3>Keys</h3><div class="keys"><kbd>R</kbd><span>Restart (Space also works)</span><kbd>N</kbd><span>Next corner. <kbd>B</kbd> goes back</span><kbd>L</kbd><span>Line on the road</span><kbd>G</kbd><span>Best-lap car</span><kbd>V</kbd><span>View</span></div>`;
+    <h3>Keys</h3><div class="keys"><kbd>R</kbd><span>Restart (Space also works)</span><kbd>N</kbd><span>Next corner. <kbd>B</kbd> goes back</span><kbd>L</kbd><span>Line on the road</span><kbd>G</kbd><span>Ghost car on or off</span><kbd>F</kbd><span>Big view on or off</span><kbd>+</kbd><span>Zoom in. <kbd>−</kbd> zooms out</span><kbd>V</kbd><span>View</span></div>`;
 }
 function change(k, v) {
-  set[k] = v; store.set('set', set); A.units.metric = set.metric; input.mouseOn = set.mouse; $('spdu').textContent = A.spdUnit();
+  set[k] = v; store.set('set', set); tools(); A.units.metric = set.metric; input.mouseOn = set.mouse; $('spdu').textContent = A.spdUnit();
   if (k === 'assist' && run && G.state !== 'done') { reset(); setState('ready'); }
   if (k === 'metric') { fillSelects(); if (G.mode === 'compare') comparePanel(); else if (G.mode === 'plan') planPanel(); else if (G.state === 'done') { report ? drillPanel() : lapPanel(); } else if (G.mode === 'drive') readyPanel(); redraw?.(); }
   if (!$('settings').hidden) settings();
+}
+
+function tools() {
+  body.classList.toggle('full', set.full);
+  for (const [t, on] of [['ghost', set.ghost], ['guide', set.guide > 0], ['full', set.full]]) document.querySelector(`#tools [data-t=${t}]`).setAttribute('aria-pressed', on);
 }
 
 // ---------- Actions
 function action(a) {
   if (a === 'reset') { if (G.mode === 'drive') { $('hint').innerHTML = ''; reset(); } else if (G.mode === 'learn') setMode('drive'); }
   else if (a === 'guide') { change('guide', (set.guide + 2) % 3); toast(['Line hidden', 'Markers only', 'Full line'][set.guide]); }
-  else if (a === 'ghost') { change('ghost', !set.ghost); toast(set.ghost ? 'Best-lap car shown' : 'Best-lap car hidden'); }
+  else if (a === 'ghost') { change('ghost', !set.ghost); toast(set.ghost ? 'Ghost car shown' : 'Ghost car hidden'); }
+  else if (a === 'full') change('full', !set.full);
+  else if (a === 'in' || a === 'out') { change('zoom', Math.max(0.6, Math.min(2.2, set.zoom * (a === 'in' ? 1.12 : 1 / 1.12)))); camSnap = true; }
   else if (a === 'camera') { change('camera', set.camera === 'heading' ? 'fixed' : 'heading'); }
   else if ((a === 'next' || a === 'prev') && secs) { const lo = secs.length > 1 && G.mode !== 'plan' ? -1 : 0, n = secs.length - lo; const playing = G.state === 'run'; pickSec(lo + ((G.secIdx - lo + (a === 'next' ? 1 : -1) + n) % n)); if (playing && G.mode === 'drive') reset(); }
   else if (a === 'menu') { if (G.mode === 'drive' && G.state === 'run') setMode('drive'); }
@@ -361,6 +369,8 @@ function wire() {
   $('car').onchange = e => { G.carId = e.target.value; load(); e.target.blur(); };
   $('corners').onclick = e => { const b = e.target.closest('[data-sec]'); if (b) { pickSec(+b.dataset.sec); b.blur(); } };
   $('reset').onclick = e => { action('reset'); e.currentTarget.blur(); };
+  $('tools').onclick = e => { const b = e.target.closest('[data-t]'); if (b) { action(b.dataset.t); b.blur(); } };
+  $('stage').addEventListener('wheel', e => { if (G.mode !== 'drive' || G.state === 'done') return; e.preventDefault(); change('zoom', Math.max(0.6, Math.min(2.2, set.zoom * Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.002)))); camSnap = true; }, { passive: false });
   $('menu').onclick = () => action('menu');
   $('gear').onclick = () => { const s = $('settings'); s.hidden = !s.hidden; $('gear').setAttribute('aria-expanded', !s.hidden); if (!s.hidden) settings(); };
   document.addEventListener('pointerdown', e => { if (!$('settings').hidden && !e.target.closest('#settings,#gear')) { $('settings').hidden = true; $('gear').setAttribute('aria-expanded', false); } });
@@ -429,7 +439,7 @@ function driveCam(dt) {
   const small = Math.min(view.W, view.H) < 520, head = set.camera === 'heading';
   if (camSnap) { // one zoom for the whole run, wide enough for its fastest braking zone
     let top = 0; for (let i = run.sp; i <= run.i1; i++) top = Math.max(top, line.v[wrap(i)]);
-    zoom = (head ? view.H : Math.min(view.W, view.H)) / ((small ? 58 : 62) + top * 1.2);
+    zoom = (head ? view.H : Math.min(view.W, view.H)) / (small ? 58 + top * 1.2 : 56 + top * 0.95) * set.zoom;
   }
   const f = Math.max(0, track.closed ? (sim.loc.s / track.ds + track.N) % track.N : Math.min(track.N - 1, sim.loc.s / track.ds)), i = Math.floor(f), j = wrap(i + 1), u = f - i;
   const mix = a => a[i] + (a[j] - a[i]) * u, turn = Math.atan2(Math.sin(rail.h[j] - rail.h[i]), Math.cos(rail.h[j] - rail.h[i])), h = rail.h[i] + turn * u;
@@ -512,7 +522,7 @@ function hud() {
   $('tnow').textContent = c == null ? '0.00' : lapFmt(Math.max(0, c));
   if (c != null) { const q = Math.max(0, Math.min(ideal.len - 2, at - run.sp)), i = q | 0, d = c - (ideal.t[i] + (ideal.t[i + 1] - ideal.t[i]) * (q - i) - ideal.t[run.i0 - run.sp]); $('tdelta').textContent = sgn(d); $('tdelta').style.color = d < 0.05 ? '#c3b0ff' : d < 0.4 ? '#8fe0ac' : '#ffb27a'; } else $('tdelta').textContent = '';
   // The best lap at this same point on the road, as purple marks over your own readings.
-  const show = set.ghost, i = wrap(Math.round(at)), v = Math.hypot(sim.vx, sim.vy); $('hud').classList.toggle('vs', show);
+  const show = set.marks, i = wrap(Math.round(at)), v = Math.hypot(sim.vx, sim.vy); $('hud').classList.toggle('vs', show);
   if (show) {
     $('spdb').textContent = `Best ${A.spd(line.v[i])}`; $('bb').style.bottom = ped.brk[i] * 100 + '%'; $('bt').style.bottom = ped.thr[i] * 100 + '%'; $('bw').style.transform = `translateX(${-state.steer[i] * 43}px)`;
     const g = c != null && idealAt(c), m = g ? Math.round((run.sp + g.at - at) * track.ds) : null; $('tgap').textContent = m == null ? '' : Math.abs(m) < 2 ? 'Level' : `${Math.abs(m)} m ${m > 0 ? 'behind' : 'ahead'}`;
@@ -544,7 +554,7 @@ touchy(matchMedia('(pointer:coarse)').matches && !matchMedia('(any-pointer:fine)
 addEventListener('pointerdown', e => { if (e.pointerType === 'touch') touchy(true); }, true);
 addEventListener('keydown', e => { if (KEYISH.test(e.code) && body.classList.contains('touch')) touchy(false); });
 const KEYISH = /^(Arrow|Key[WASDR])/;
-wire(); view.resize(); $('spdu').textContent = A.spdUnit();
+wire(); tools(); view.resize(); $('spdu').textContent = A.spdUnit();
 const last = store.get('last', null); if (last && trackList().some(t => t.id === last.trackId)) { G.trackId = last.trackId; G.carId = last.carId === 'custom' && !customSpec ? 'roadster' : last.carId; G.secIdx = getTrack(G.trackId).corners.length > 1 ? -1 : 0; }
 try { presets = await (await fetch(new URL('../data/ideal.json', import.meta.url))).json(); } catch { presets = {}; }
 await load(); requestAnimationFrame(frame);

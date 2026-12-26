@@ -11,7 +11,7 @@ export function makeInput(stage, { onAction, getMap, saveMap }) {
     if (KEYS[e.code]) { if (I.drives()) { down[KEYS[e.code]] = 1; e.preventDefault(); } return; }
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'Space' && e.target.tagName === 'BUTTON' && e.target.id !== 'reset') return;
-    const a = { KeyR: 'reset', Space: 'reset', KeyL: 'guide', KeyG: 'ghost', KeyV: 'camera', KeyN: 'next', KeyB: 'prev', Escape: 'menu' }[e.code];
+    const a = { KeyR: 'reset', Space: 'reset', KeyL: 'guide', KeyG: 'ghost', KeyV: 'camera', KeyN: 'next', KeyB: 'prev', Escape: 'menu', KeyF: 'full', Equal: 'in', NumpadAdd: 'in', Minus: 'out', NumpadSubtract: 'out' }[e.code];
     if (a) { onAction(a); e.preventDefault(); }
   });
   addEventListener('keyup', e => { if (KEYS[e.code]) down[KEYS[e.code]] = 0; });
